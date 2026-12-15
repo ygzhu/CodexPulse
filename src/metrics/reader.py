@@ -5,7 +5,7 @@ import mmap
 import os
 import sqlite3
 import sys
-from collections import deque
+from collections import Counter, deque
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tokenizer import count_tokens
 
 
-CATEGORIES = ("instructions", "agents", "skills", "tools", "messages", "calls", "results")
+# Only public labels may reach the composer. A tool name can identify a private integration.
+PUBLIC_TOOLS = {
+    "exec", "exec_command", "apply_patch", "write_stdin", "wait", "view_image",
+    "list_mcp_resources", "spawn_agent", "shell_command", "shell", "update_plan",
+    "js", "run", "send_message", "wait_agent",
+}
 MILLISECONDS_PER_SECOND = 1000
 TREND_SAMPLES = 14
 # Single-chunk messages can report 1 ms for the entire response.
@@ -112,29 +117,58 @@ def message_category(role, text):
     return "messages"
 
 
-def count_item(totals, item):
-    kind = item["type"]
-    if kind in ("message", "agent_message"):
-        for part in item["content"]:
-            text = part.get("text")
-            if text:
-                category = message_category(item.get("role"), text)
-                totals[category] += count_tokens(text)
-    elif kind == "additional_tools":
-        definitions = json.dumps(item["tools"], ensure_ascii=False, separators=(",", ":"))
-        totals["tools"] += count_tokens(definitions)
-    elif kind in ("function_call", "custom_tool_call"):
-        for field in ("namespace", "name", "arguments", "input"):
-            if item.get(field):
-                totals["calls"] += count_tokens(item[field])
-    elif kind in ("function_call_output", "custom_tool_call_output"):
-        output = item["output"]
-        if isinstance(output, str):
-            totals["results"] += count_tokens(output)
-        else:
-            for part in output:
-                if part.get("text"):
-                    totals["results"] += count_tokens(part["text"])
+class WindowContent:
+    """Keep estimates for the active window, without retaining message or tool text."""
+
+    def __init__(self):
+        self.ungrouped = dict.fromkeys(("instructions", "agents", "skills", "tools"), 0)
+        self.groups = {"messages": Counter(), "calls": Counter(), "results": Counter()}
+        self.pending_tools = {}
+
+    def consume(self, item):
+        kind = item["type"]
+        if kind in ("message", "agent_message"):
+            role = item.get("role")
+            if kind == "agent_message" and not role:
+                role = "assistant"
+            for part in item["content"]:
+                text = part.get("text")
+                if not text:
+                    continue
+                category = message_category(role, text)
+                if category == "messages":
+                    speaker = role if role in ("user", "assistant") else "unclassified"
+                    self.groups["messages"][speaker] += count_tokens(text)
+                else:
+                    self.ungrouped[category] += count_tokens(text)
+        elif kind == "additional_tools":
+            definitions = json.dumps(item["tools"], ensure_ascii=False, separators=(",", ":"))
+            self.ungrouped["tools"] += count_tokens(definitions)
+        elif kind in ("function_call", "custom_tool_call"):
+            name = item.get("name")
+            tool = name if name in PUBLIC_TOOLS else "unclassified"
+            if item.get("call_id"):
+                self.pending_tools[item["call_id"]] = tool
+            for field in ("namespace", "name", "arguments", "input"):
+                if item.get(field):
+                    self.groups["calls"][tool] += count_tokens(item[field])
+        elif kind in ("function_call_output", "custom_tool_call_output"):
+            tool = self.pending_tools.pop(item.get("call_id"), "unclassified")
+            output = item["output"]
+            if isinstance(output, str):
+                self.groups["results"][tool] += count_tokens(output)
+            else:
+                for part in output:
+                    if part.get("text"):
+                        self.groups["results"][tool] += count_tokens(part["text"])
+
+    def snapshot(self):
+        categories = self.ungrouped.copy()
+        breakdown = {}
+        for category, groups in self.groups.items():
+            categories[category] = sum(groups.values())
+            breakdown[category] = dict(groups)
+        return {"categories": categories, "breakdown": breakdown}
 
 
 class SessionMetrics:
@@ -143,6 +177,8 @@ class SessionMetrics:
     def __init__(self):
         self.turn_ids = set()
         self.response_ids = set()
+        self.compaction_count = 0
+        self.last_compacted_at = None
         self.total_tokens = None
         self.message_tokens = 0
         self.message_time_ms = 0
@@ -152,10 +188,20 @@ class SessionMetrics:
         self.ttft_ms = None
         self.quotas = []
 
-    def consume(self, record):
+    def consume(self, record, *, window=None):
         payload = record["payload"]
         if record["type"] == "token_usage_record":
-            self.record_request(record)
+            # A replayed response is not a new measurement, even if tool output arrived since.
+            response_id = payload.get("response_id")
+            if response_id in self.response_ids:
+                return
+            if response_id:
+                self.record_request(record)
+        if window is not None:
+            window.consume(record)
+        if record["type"] == "compacted":
+            self.compaction_count += 1
+            self.last_compacted_at = timestamp_ms(record) if record.get("timestamp") else None
             return
         if record["type"] != "event_msg":
             return
@@ -176,10 +222,7 @@ class SessionMetrics:
 
     def record_request(self, record):
         payload = record["payload"]
-        response_id = payload.get("response_id")
-        if not response_id or response_id in self.response_ids:
-            return
-        self.response_ids.add(response_id)
+        self.response_ids.add(payload["response_id"])
         cumulative = payload.get("thread_token_usage") or {}
         self.total_tokens = cumulative.get("total_tokens")
         usage = payload["usage"]
@@ -211,6 +254,8 @@ class SessionMetrics:
         return {
             "turns": len(self.turn_ids) or None,
             "steps": len(self.response_ids) or None,
+            "compactionCount": self.compaction_count,
+            "lastCompactedAt": self.last_compacted_at,
             "totalTokens": self.total_tokens,
             "speed": self.speeds[-1]["value"] if self.speeds else None,
             "averageSpeed": average,
@@ -224,33 +269,32 @@ class SessionMetrics:
 
 class Window:
     def __init__(self):
-        self.totals = dict.fromkeys(CATEGORIES, 0)
-        self.compacted = False
+        self.reset_content()
+
+    def reset_content(self):
         self.model = None
+        self.content = WindowContent()
         self.measurement = None
+        self.last_info = None
         self.recorded_usage = None
-        self.recorded_totals = None
+        self.recorded_content = None
 
     def consume(self, record):
         kind = record["type"]
         payload = record["payload"]
         if kind == "compacted":
-            self.compacted = True
-            self.measurement = None
-            self.recorded_usage = None
-            self.recorded_totals = None
-            self.totals = dict.fromkeys(CATEGORIES, 0)
+            self.reset_content()
             for item in payload.get("replacement_history") or []:
-                count_item(self.totals, item)
+                self.content.consume(item)
         elif kind == "turn_context":
             self.model = payload.get("model")
         elif kind == "response_item":
-            count_item(self.totals, payload)
+            self.content.consume(payload)
         elif kind == "token_usage_record":
             # Tool results often arrive between this record and its token_count.
             # Those results become model input only on the following call.
             self.recorded_usage = payload["usage"]
-            self.recorded_totals = self.totals.copy()
+            self.recorded_content = self.content.snapshot()
             self.model = payload.get("model") or self.model
         elif kind == "event_msg" and payload.get("type") == "token_count":
             if payload.get("info"):
@@ -259,10 +303,22 @@ class Window:
     def record_measurement(self, timestamp, info):
         usage = info["last_token_usage"]
         limit = info.get("model_context_window")
+        content = self.recorded_content if usage == self.recorded_usage else None
+        if content is None and info == self.last_info:
+            # A repeated quota update must not consume the pending request's snapshot.
+            return
+        self.recorded_usage = None
+        self.recorded_content = None
         if not limit or limit < 0:
             self.measurement = None
+            self.last_info = None
             return
-        totals = self.recorded_totals if usage == self.recorded_usage else self.totals.copy()
+        if content is None:
+            content = self.content.snapshot()
+        delta = None
+        if self.last_info and self.last_info["model_context_window"] == limit:
+            delta = usage["total_tokens"] - self.last_info["last_token_usage"]["total_tokens"]
+        self.last_info = info
         # Some compaction records only give the replacement context size.
         inputs = usage.get("input_tokens")
         outputs = usage.get("output_tokens")
@@ -270,6 +326,7 @@ class Window:
         if inputs is None or outputs is None or inputs + outputs != usage["total_tokens"]:
             inputs = outputs = cached = None
         self.measurement = {
+            **content,
             "model": self.model,
             "timestamp": timestamp,
             "used": usage["total_tokens"],
@@ -277,7 +334,7 @@ class Window:
             "input": inputs,
             "cached": cached,
             "output": outputs,
-            "categories": totals,
+            "contextDelta": delta,
         }
 
 
@@ -308,8 +365,7 @@ class SessionReader:
                 if not line.endswith(b"\n"):
                     break  # Codex is still writing this record.
                 record = json.loads(line)
-                self.window.consume(record)
-                self.history.consume(record)
+                self.history.consume(record, window=self.window)
                 self.offset += len(line)
         return self.window.measurement
 
@@ -339,7 +395,9 @@ class SessionReader:
             "cached": measurement.get("cached"),
             "output": measurement.get("output"),
             "categories": measurement.get("categories", {}),
-            "compacted": self.window.compacted,
+            "breakdown": measurement.get("breakdown", {}),
+            "contextDelta": measurement.get("contextDelta"),
+            "compacted": self.history.compaction_count > 0,
         }
 
 

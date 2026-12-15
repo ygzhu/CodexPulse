@@ -19,6 +19,14 @@ const snapshot = {
   input: 159000,
   cached: 152640,
   output: 1000,
+  contextDelta: 8320,
+  compactionCount: 2,
+  lastCompactedAt: sampledAt - 12 * minute,
+  breakdown: {
+    messages: {user: 18000, assistant: 90000},
+    calls: {exec_command: 3200, apply_patch: 2100, exec: 810},
+    results: {exec_command: 12300, exec: 6200, apply_patch: 3100}
+  },
   categories: {
     messages: 108000,
     instructions: 6120,

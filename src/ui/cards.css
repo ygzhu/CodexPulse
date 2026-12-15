@@ -61,6 +61,56 @@
   flex: none;
   border-radius: 3px;
 }
+.meter-card .meter-rank {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin: 0 -2px;
+  border-radius: 4px;
+  color: white;
+  font: 650 10px/1 -apple-system, sans-serif;
+}
+.meter-history {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin: 6px 0;
+  color: var(--meter-subtle);
+  font-size: 11px;
+}
+.meter-history strong {
+  color: var(--meter-text);
+  font-size: 12px;
+}
+.meter-breakdown {
+  margin: 3px 0 5px 18px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--meter-fill);
+}
+.meter-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26% minmax(54px, max-content);
+  align-items: center;
+  gap: 6px;
+  min-height: 21px;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.meter-group strong {
+  text-align: right;
+  white-space: nowrap;
+}
+.meter-group-track {
+  display: flex;
+  height: 4px;
+  background: var(--meter-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
 .meter-card .meter-category { flex: 1; }
 .meter-card .meter-count { text-align: right; }
 .meter-card .meter-ratio {

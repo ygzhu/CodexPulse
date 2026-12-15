@@ -103,6 +103,13 @@ class ReaderTests(unittest.TestCase):
     def test_json_lines_reject_title_lookup_and_never_echo_content(self):
         self.append(
             {"type": "response_item", "payload": message("Private example message")},
+            {"type": "response_item", "payload": {
+                "type": "function_call", "call_id": "private-call-id",
+                "namespace": "private_namespace", "name": "private_lookup", "arguments": "{}",
+            }},
+            {"type": "response_item", "payload": {
+                "type": "function_call_output", "call_id": "private-call-id", "output": "Private result",
+            }},
             usage_event(self.usage),
         )
         requests = [
@@ -125,6 +132,45 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(selected["used"], self.usage["total_tokens"])
         self.assertNotIn("Private example message", result.stdout)
         self.assertNotIn(str(self.log), result.stdout)
+        for private_text in ("private-call-id", "private_namespace", "private_lookup", "Private result"):
+            self.assertNotIn(private_text, result.stdout)
+        for category in ("calls", "results"):
+            self.assertGreater(selected["categories"][category], 0)
+            self.assertEqual(selected["breakdown"][category]["unclassified"], selected["categories"][category])
+
+    def test_breakdown_groups_messages_and_pairs_out_of_order_tool_outputs(self):
+        question = "Can you check the patch?"
+        answer = "The patch applies cleanly."
+        patch_result = "Applied"
+        check_result = "All checks passed."
+        self.append(
+            {"type": "response_item", "payload": message(question)},
+            {"type": "response_item", "payload": {
+                "type": "agent_message", "content": [{"type": "output_text", "text": answer}],
+            }},
+            {"type": "response_item", "payload": {
+                "type": "function_call", "call_id": "check", "name": "exec_command", "arguments": "{}",
+            }},
+            {"type": "response_item", "payload": {
+                "type": "custom_tool_call", "call_id": "patch", "name": "apply_patch", "input": "patch",
+            }},
+            {"type": "response_item", "payload": {
+                "type": "custom_tool_call_output", "call_id": "patch", "output": patch_result,
+            }},
+            {"type": "response_item", "payload": {
+                "type": "function_call_output", "call_id": "check", "output": check_result,
+            }},
+            usage_event(self.usage),
+        )
+        snapshot = self.reader.metrics(THREAD_ID)
+        breakdown = snapshot["breakdown"]
+        self.assertEqual(breakdown["messages"]["user"], count_tokens(question))
+        self.assertEqual(breakdown["messages"]["assistant"], count_tokens(answer))
+        self.assertEqual(breakdown["calls"]["exec_command"], count_tokens("exec_command") + count_tokens("{}"))
+        self.assertEqual(breakdown["results"]["exec_command"], count_tokens(check_result))
+        self.assertEqual(breakdown["results"]["apply_patch"], count_tokens(patch_result))
+        for category in ("messages", "calls", "results"):
+            self.assertEqual(sum(breakdown[category].values()), snapshot["categories"][category])
 
     def test_measured_window_excludes_next_tool_result_until_next_call(self):
         output = "Tool output"
@@ -142,12 +188,45 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(current["cached"], 0)
         self.assertEqual(current["categories"]["results"], 0)
         self.assertGreater(current["categories"]["agents"], 0)
+        self.assertEqual(sum(current["breakdown"].get("results", {}).values()), 0)
+        self.assertIsNone(current["contextDelta"])
 
         next_usage = {"input_tokens": 10200, "output_tokens": 100, "total_tokens": 10300}
         self.append({"type": "token_usage_record", "payload": {"usage": next_usage}}, usage_event(next_usage))
         updated = self.reader.metrics(THREAD_ID)
         self.assertEqual(updated["categories"]["results"], count_tokens(output))
         self.assertEqual(self.reader.metrics(THREAD_ID), updated)
+        self.assertEqual(updated["breakdown"]["results"]["unclassified"], count_tokens(output))
+        self.assertEqual(updated["contextDelta"], next_usage["total_tokens"] - self.usage["total_tokens"])
+
+    def test_repeated_usage_preserves_pending_request_before_tool_output(self):
+        previous = usage_event({"total_tokens": self.usage["input_tokens"]})
+        self.append(
+            previous,
+            {"type": "token_usage_record", "payload": {"usage": self.usage}},
+            {"type": "response_item", "payload": {
+                "type": "function_call_output", "output": "Only used on the next call",
+            }},
+            previous,
+            usage_event(self.usage),
+        )
+        snapshot = self.reader.metrics(THREAD_ID)
+        self.assertEqual(snapshot["contextDelta"], self.usage["output_tokens"])
+        self.assertEqual(snapshot["categories"]["results"], 0)
+
+    def test_delta_ignores_repeated_usage_but_resets_for_a_new_capacity(self):
+        smaller_usage = {"total_tokens": self.usage["input_tokens"]}
+        smaller = usage_event(smaller_usage)
+        self.append(usage_event(self.usage), smaller, smaller)
+        self.assertEqual(self.reader.metrics(THREAD_ID)["contextDelta"], -self.usage["output_tokens"])
+
+        self.append({"type": "token_usage_record", "payload": {"usage": smaller_usage}}, smaller)
+        self.assertEqual(self.reader.metrics(THREAD_ID)["contextDelta"], 0)
+
+        resized = usage_event(self.usage)
+        resized["payload"]["info"]["model_context_window"] *= 2
+        self.append(resized)
+        self.assertIsNone(self.reader.metrics(THREAD_ID)["contextDelta"])
 
     def test_speed_ignores_missing_timing_and_tool_calls(self):
         unmeasured = completed_message()
@@ -176,6 +255,9 @@ class ReaderTests(unittest.TestCase):
         updated = self.reader.metrics(THREAD_ID)
         self.assertTrue(updated["compacted"])
         self.assertEqual(updated["used"], 500)
+        self.assertIsNone(updated["contextDelta"])
+        self.assertIsNone(updated["lastCompactedAt"])
+        self.assertEqual(updated["breakdown"]["messages"]["user"], count_tokens(summary))
         for field in ("input", "output", "cached"):
             self.assertIsNone(updated[field])
         self.assertEqual(updated["categories"]["messages"], count_tokens(summary))
@@ -185,6 +267,36 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(window_only["used"], 600)
         for field in ("input", "output", "cached"):
             self.assertIsNone(window_only[field])
+
+    def test_switching_threads_keeps_breakdowns_and_compactions_separate(self):
+        other_id = "00000000-0000-4000-8000-000000000002"
+        other_log = self.home / "other.jsonl"
+        with closing(sqlite3.connect(self.home / "state_5.sqlite")) as database:
+            database.execute(
+                "INSERT INTO threads (id, rollout_path, archived, thread_source) VALUES (?, ?, 0, 'user')",
+                (other_id, str(other_log)),
+            )
+            database.commit()
+        other_log.write_text(json.dumps(usage_event(self.usage)) + "\n")
+        self.append({"type": "compacted", "payload": {}}, usage_event(self.usage))
+        self.assertEqual(self.reader.metrics(THREAD_ID)["compactionCount"], 1)
+        self.append({
+            "type": "compacted",
+            "timestamp": SAMPLE_TIME.isoformat(),
+            "payload": {"replacement_history": [message("Keep this summary")]},
+        })
+        waiting = self.reader.metrics(THREAD_ID)
+        self.assertEqual(waiting["compactionCount"], 2)
+        self.assertEqual(waiting["lastCompactedAt"], SAMPLE_MS)
+        self.append(usage_event(self.usage))
+        original = self.reader.metrics(THREAD_ID)
+        other = self.reader.metrics(other_id)
+        self.assertEqual(other["compactionCount"], 0)
+        self.assertIsNone(other["lastCompactedAt"])
+        self.assertIsNone(other["contextDelta"])
+        self.assertEqual(other["categories"]["messages"], 0)
+        self.assertEqual(sum(other["breakdown"].get("messages", {}).values()), 0)
+        self.assertEqual(self.reader.metrics(THREAD_ID), original)
 
     def test_keep_history_across_compaction_and_deduplicate_requests(self):
         started = {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "first"}}

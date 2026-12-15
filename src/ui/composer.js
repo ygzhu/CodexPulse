@@ -111,7 +111,6 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     if (!mount.thread && kind !== 'quota') message = '发送第一条消息后，这里会显示' + labels[kind] + '。'
     else if (!data) message = '正在读取本地用量…'
     else if (data.error) message = data.error
-    else if (kind === 'context' && !data.limit) message = '正在等待当前窗口的首次用量记录。'
     if (message) {
       content.replaceChildren()
       element('p', content, 'notice').textContent = message

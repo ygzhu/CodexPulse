@@ -6,7 +6,7 @@ Hover over the icons beside the model picker to see how much context is left, ho
 
 ![Hovering over the composer icons reveals context usage, speed and cache trends, and quota reset times](docs/images/hover.gif)
 
-*This 13.5-second demo shows an illustrated menu bar and three cards with synthetic data. [View full size](docs/images/hover.gif).*
+*This 16-second demo shows an illustrated menu bar, a breakdown of tool output and the other two cards with synthetic data. [View full size](docs/images/hover.gif).*
 
 ## Try it
 
@@ -14,7 +14,7 @@ Hover over the icons beside the model picker to see how much context is left, ho
 
 ### Download for Apple Silicon
 
-Download the app ZIP and its `.sha256` file from [v0.2.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.2.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.2.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
+Download the app ZIP and its `.sha256` file from [v0.3.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.3.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.3.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
 ### Build from source
 
@@ -47,9 +47,11 @@ Opening **Codex Pulse** manually starts ChatGPT with the indicators if the clien
 | Speedometer | Model, turns, requests, cumulative tokens, response speed, cache reuse and time to first token |
 | Concentric circles | Recorded quota windows, remaining percentages, reset times and a usage pace marker |
 
-Hold the pointer over an icon for about 200 ms. Move into the card to expand rows or inspect chart points. Move away or press **Esc** to close it. In narrow layouts, the ring opens a card with three tabs.
+Hold the pointer over an icon for about 200 ms. Move into the card to expand rows or inspect chart points. Move away or press **Esc** to close it. In narrow layouts, the ring opens a card with three tabs. The context and session cards display token counts in K, where 1K equals 1,000 tokens.
 
-The context total comes from the local usage record. Category estimates can differ from it. Speeds describe completed assistant messages. Quota snapshots can be stale or belong to an earlier account. See [metric definitions](docs/architecture.md#metrics) for the exact calculations.
+The context card ranks categories by estimated tokens and numbers the top three. Expand **消息** to compare user and assistant text, or **工具调用** and **工具输出** to see the largest tool groups. Unrecognized tools and unmatched results count toward **未分类**.
+
+**较上次** shows the change between consecutive recorded window totals with the same capacity. Compaction resets the comparison. The card shows the compaction count and the latest recorded time when available. Speeds describe completed assistant messages. Quota snapshots can be stale or belong to an earlier account. See [metric definitions](docs/architecture.md#metrics) for the calculations.
 
 ## Privacy and trust
 

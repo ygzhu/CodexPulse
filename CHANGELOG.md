@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.3.0) · 2026-12-15
+
+- Standardized token counts on the context and session cards to K (1K = 1,000 tokens).
+- Ranked context categories by estimated token count and highlighted the three largest.
+- Added expandable message and tool breakdowns with an unclassified group for unknown tools and unmatched output.
+- Added the change in measured context size, the number of compactions and the latest compaction time. Comparisons restart after compaction or a change in window capacity.
+
 ## [0.2.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.2.0) · 2026-12-15
 
 - Added a macOS menu bar with connection status and optional launch at login.

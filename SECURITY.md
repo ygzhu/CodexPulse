@@ -4,7 +4,7 @@ Codex Pulse is an unofficial desktop enhancement. The launcher starts the instal
 
 - The host attaches to the main frame of `app://-/index.html` pages. It loads local scripts in an isolated JavaScript world. The DOM is shared with the host application, so card contents can be visible to that page.
 - Requests accept a thread ID or a new-chat quota lookup. The reader opens `~/.codex/state_5.sqlite` in read-only mode and trusts the rollout paths recorded there. Treat local Codex files as sensitive.
-- The reader processes message bodies and tool output locally. Its response includes aggregate counts, the thread ID, model name, timing samples and quota snapshots. The project adds no telemetry endpoint.
+- The reader processes message bodies and tool output locally. Its response includes aggregate counts, the thread ID, model name, timing samples and quota snapshots. Tool groups use a fixed list of public labels. Other tool names, call IDs and tool arguments stay in the reader. The project adds no telemetry endpoint.
 - Dependency setup contacts the configured Python package index and OpenAI’s public vocabulary host. Normal use relies on locally bundled dependencies. ChatGPT continues to make its own requests.
 
 ## Reporting a vulnerability

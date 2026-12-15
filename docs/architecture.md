@@ -15,7 +15,9 @@ On macOS 15.5, isolated launches of ChatGPT 26.1209.41427 and 26.1212.21740 kept
 | Display | Source and interpretation |
 | --- | --- |
 | Context | Last recorded total tokens divided by the model window. After compaction, a window-only measurement can lack an input/output split. |
+| Window change | Difference between adjacent measured totals with equal capacity. Repeated usage updates without a new request are ignored. Compaction clears the comparison and rebuilds the estimates from replacement history. The session keeps its compaction count and latest event time. |
 | Categories | Local `o200k_base` token estimates of visible text, each divided by the full window size. Omitted content, images and truncation can change the total. |
+| Expanded rows | Messages split by speaker. Tool calls and results use public tool labels, joined by `call_id` within the current window. Unknown labels and unmatched results remain unclassified. Each row shows up to three groups plus a combined remainder. The small bars use the row estimate as their denominator. |
 | Cache reuse | Cached input divided by input for a measured request. New input equals input minus cached input. |
 | Speed | Completed assistant message tokens divided by elapsed generation time. Includes progress messages and excludes intervals shorter than 250 ms. Average speed divides total sampled tokens by total sampled time. Peak is the highest message average. |
 | Chart | The latest 14 valid samples per series on a shared time axis. The dashed line marks the arithmetic mean of the plotted speeds. Requests and messages can occur at different times. |

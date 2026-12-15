@@ -21,10 +21,12 @@
     return element
   }
 
-  function formatTokens(tokens) {
+  const tokensPerK = 1000
+
+  function formatTokens(tokens, {showSign = false} = {}) {
     if (!Number.isFinite(tokens)) return '—'
-    if (tokens >= 10000) return Number((tokens / 10000).toFixed(2)) + '万'
-    return String(tokens)
+    const sign = showSign && tokens > 0 ? '+' : ''
+    return sign + (tokens / tokensPerK) + 'K'
   }
 
   function percent(part, total) {
@@ -47,17 +49,50 @@
     segment.style.width = Math.min(100, 100 * fraction) + '%'
   }
 
-  function tokenRow(parent, item, tokens, total) {
+  const rankLimit = 3
+  const groupLabels = {user: '用户消息', assistant: '助手回复', unclassified: '未分类'}
+
+  function renderBreakdown(details, groups, total) {
+    const keys = Object.keys(groups)
+      .filter(key => groups[key] > 0)
+      .sort((left, right) => groups[right] - groups[left])
+    if (!keys.length) return
+    const list = append(details, 'div', 'meter-breakdown')
+    function addGroup(label, tokens) {
+      const line = append(list, 'div', 'meter-group')
+      append(line, 'span', '', label)
+      const track = append(line, 'span', 'meter-group-track')
+      barSegment(track, 'blue', tokens / total)
+      append(line, 'strong', '', formatTokens(tokens))
+    }
+    for (const key of keys.slice(0, rankLimit)) {
+      addGroup(groupLabels[key] || key, groups[key])
+    }
+    const rest = keys.slice(rankLimit)
+    if (rest.length) {
+      const remaining = rest.reduce((sum, key) => sum + groups[key], 0)
+      let label = '其余 ' + rest.length + ' 项'
+      if (rest.includes('unclassified')) label += '（含未分类）'
+      addGroup(label, remaining)
+    }
+  }
+
+  function tokenRow(parent, item, tokens, total, {rank, groups} = {}) {
     let line
     if (item.detail) {
       const details = append(parent, 'details', 'meter-details')
       details.dataset.detail = item.key
       line = append(details, 'summary', 'meter-row')
-      append(details, 'p', 'meter-note', item.detail + '估算约 ' + tokens.toLocaleString('zh-CN') + ' Token。')
+      if (groups) renderBreakdown(details, groups, tokens)
+      append(details, 'p', 'meter-note', item.detail + '估算约 ' + formatTokens(tokens) + ' Token。')
     } else {
       line = append(parent, 'div', 'meter-row')
     }
-    append(line, 'span', 'meter-swatch ' + item.color)
+    const swatch = append(line, 'span', 'meter-swatch ' + item.color)
+    if (rank && rank <= rankLimit) {
+      swatch.classList.add('meter-rank')
+      swatch.textContent = rank
+    }
     append(line, 'span', 'meter-category', item.label)
     append(line, 'span', 'meter-muted meter-count', formatTokens(tokens))
     append(line, 'strong', 'meter-ratio', percent(tokens, total))
@@ -69,14 +104,32 @@
     return data.cached / data.input
   }
 
+  function renderWindowHistory(card, data) {
+    const history = append(card, 'div', 'meter-history')
+    const delta = append(history, 'span', '', '较上次 ')
+    append(delta, 'strong', '', formatTokens(data.contextDelta, {showSign: true}))
+    delta.title = '相邻两次同容量记录的 Token 净变化，压缩后重新计算。'
+    if (!data.compactionCount) return
+    const count = '压缩 ' + data.compactionCount + ' 次'
+    const recent = Number.isFinite(data.lastCompactedAt) ? ' · 最近 ' + sampleTime.format(data.lastCompactedAt) : ''
+    append(history, 'span', '', count + recent)
+  }
+
   function renderContext(card, data) {
-    const heading = row(card, '上下文窗口', data.compacted ? '压缩后 · 分类估算' : '分类估算')
+    const heading = row(card, '上下文窗口', data.limit ? '总量实测 · 分类估算' : '')
     heading.classList.add('meter-heading')
+    if (!data.limit) {
+      renderWindowHistory(card, data)
+      append(card, 'p', 'meter-note', '正在等待当前窗口的首次用量记录。')
+      return
+    }
     const usage = append(card, 'div', 'meter-row')
     append(usage, 'strong', 'meter-title', '已使用 ' + percent(data.used, data.limit))
     append(usage, 'span', 'meter-muted', formatTokens(data.used) + ' / ' + formatTokens(data.limit))
     const bar = append(card, 'div', 'meter-bar')
-    const visible = categories.filter(item => data.categories[item.key] > 0)
+    const visible = categories
+      .filter(item => data.categories[item.key] > 0)
+      .sort((left, right) => data.categories[right.key] - data.categories[left.key])
     const estimate = visible.reduce((sum, item) => sum + data.categories[item.key], 0)
     // The measured total fixes the bar's endpoint, even if the local estimate is too large.
     if (estimate > data.used) {
@@ -87,8 +140,12 @@
       }
       barSegment(bar, 'unclassified', (data.used - estimate) / data.limit)
     }
-    for (const item of visible) {
-      tokenRow(card, item, data.categories[item.key], data.limit)
+    renderWindowHistory(card, data)
+    for (const [index, item] of visible.entries()) {
+      tokenRow(card, item, data.categories[item.key], data.limit, {
+        rank: index + 1,
+        groups: data.breakdown[item.key]
+      })
     }
     tokenRow(card, { label: '剩余空间', color: 'empty' }, Math.max(0, data.limit - data.used), data.limit)
     if (estimate > data.used) {
