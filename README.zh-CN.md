@@ -14,9 +14,7 @@
 
 ### 下载已发布的 Apple Silicon 版本
 
-演示中的速度与缓存明细需要从 v0.4.0 源码构建。v0.3.0 下载包包含上一版会话统计卡片。
-
-从 [v0.3.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.3.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.3.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
+从 [v0.4.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.4.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.4.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
 
 ### 从源码构建
 

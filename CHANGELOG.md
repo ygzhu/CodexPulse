@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 · Unreleased
+## [0.4.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.4.0) · 2026-12-15
 
 - Added generation time and output tokens to message samples and input and reused tokens to request samples on the session chart.
 - Added a session cache hit rate weighted by request input size. Expand the session details to inspect the totals.
