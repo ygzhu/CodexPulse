@@ -6,13 +6,15 @@ Hover over the icons beside the model picker to see how much context is left, ho
 
 ![Hovering over the composer icons reveals context usage, speed and cache trends, and quota reset times](docs/images/hover.gif)
 
-*This 9-second demo uses synthetic data. [View full size](docs/images/hover.gif).*
+*This 13.5-second demo shows an illustrated menu bar and three cards with synthetic data. [View full size](docs/images/hover.gif).*
 
 ## Try it
 
-**Compatibility** · Apple Silicon, macOS 14 or later, Xcode Command Line Tools, and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. The integration was tested on macOS 15.5 with ChatGPT 26.1209.41427. The app relies on private UI structure and local log formats that can change with desktop updates.
+**Compatibility** · Apple Silicon, macOS 14 or later, Xcode Command Line Tools, and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. Launch and connection tests used isolated profiles on macOS 15.5 with ChatGPT 26.1209.41427 and 26.1212.21740. The app relies on private UI structure and local log formats that can change with desktop updates.
 
 ### Download for Apple Silicon
+
+The published v0.1.0 requires launching ChatGPT through Codex Pulse each time. Build the current source for the v0.2.0 menu bar and login item shown above.
 
 Download the app ZIP and its `.sha256` file from [v0.1.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.1.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
@@ -31,7 +33,13 @@ The first command downloads two Python packages and the tokenizer vocabulary. Th
 
 ### Launch Codex Pulse
 
-If ChatGPT is already open, select **等待退出** (wait for quit). Finish any running tasks and press **⌘Q** in ChatGPT. The launcher reopens it with the indicators enabled. For subsequent sessions, open **Codex Pulse**. Launching ChatGPT directly starts the standard interface.
+Opening **Codex Pulse** manually starts ChatGPT with the indicators if the client is closed. Click the waveform in the menu bar for connection status and actions.
+
+- **客户端未运行** · Choose **启动 ChatGPT 并启用增强** to open the client. Quitting ChatGPT leaves the menu available without reopening the client.
+- **需要重新启动客户端** · An independent launch or an update that starts a new process needs a restart. Finish your work, choose **重新启动并启用增强…** and confirm a normal quit. Select **稍后** to defer. If you cancel the quit in ChatGPT, choose **取消重启** in the menu. The request expires after 15 seconds.
+- **等待本地会话** · Open a local Codex conversation. **已连接** appears once the controls are visible and the active conversation has returned data. Reloading a page in the same process reinstalls the indicators.
+- **登录时启动 Codex Pulse** · Off by default. When enabled, only the menu bar app starts at login. A dash means macOS requires approval in System Settings.
+- **退出 Codex Pulse** · Disconnecting the pipe can close the client. Choose **随 ChatGPT 退出** to keep the connection until you quit ChatGPT. You can cancel this choice in the menu.
 
 ## Read the indicators
 
@@ -53,7 +61,7 @@ The reader processes local conversation logs, including message and tool text, t
 
 ## Remove or update
 
-Quit ChatGPT and move `~/Applications/Codex Pulse.app` to the Trash. To update, build and install again from a fresh source directory. Your conversations stay in place.
+Disable launch at login, finish active tasks, quit ChatGPT and Codex Pulse, then move `~/Applications/Codex Pulse.app` to the Trash. To update, build and install again from a fresh source directory. Your conversations stay in place.
 
 [Help](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

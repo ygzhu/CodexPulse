@@ -1,9 +1,32 @@
 import { Desktop } from './pipe.mjs'
 import { install } from './integrate.mjs'
 
-const desktop = new Desktop(process.env.CODEX_ELECTRON_USER_DATA_PATH)
-desktop.on('error', error => {
-  console.error(error.message)
-  process.exitCode = 1
+// Losing the menu bar must not tear down ChatGPT's debugging pipe.
+process.stdout.on('error', error => {
+  if (error.code !== 'EPIPE') console.error(error.message)
 })
-await install(desktop)
+
+function reportState(state) {
+  if (process.stdout.destroyed) return
+  const message = {state}
+  if (state === 'started') message.pid = desktop.app.pid
+  process.stdout.write(JSON.stringify(message) + '\n')
+}
+
+function failed(error) {
+  console.error(error.message)
+  desktop.emit('state', 'failed')
+  process.exitCode = 1
+}
+
+const desktop = new Desktop(process.env.CODEX_ELECTRON_USER_DATA_PATH)
+desktop.on('error', failed)
+desktop.on('state', reportState)
+desktop.once('disconnect', () => {
+  desktop.off('state', reportState)
+  reportState('disconnected')
+})
+if (desktop.app.pid) {
+  reportState('started')
+  await install(desktop).catch(failed)
+}

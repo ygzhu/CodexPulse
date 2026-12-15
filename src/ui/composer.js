@@ -10,6 +10,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
   const labels = { context: '上下文', session: '会话统计', quota: '账号额度' }
   const mounts = new Map()
   const requests = new Map()
+  let lastStatus
   let sequence = 0
   let active = null
   let openTimer
@@ -126,6 +127,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     if (!active) return
     for (const button of Object.values(active.mount.buttons)) button.setAttribute('aria-expanded', 'false')
     active = null
+    reportStatus()
     panel.hidden = true
     content.replaceChildren()
   }
@@ -142,6 +144,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     scroll.scrollTop = 0
     if (performance.now() - mount.receivedAt > updateInterval) mount.data = null
     draw()
+    reportStatus()
     refresh(mount)
   }
 
@@ -154,13 +157,54 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
   panel.onpointerleave = deferHide
   panel.onmousedown = event => event.preventDefault()
   content.addEventListener('refresh', () => refresh(active.mount))
-  window.addEventListener('blur', hide)
+  window.addEventListener('blur', () => {
+    hide()
+    reportStatus()
+  })
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') hide()
   }, true)
   document.addEventListener('pointerdown', event => {
     if (active && event.target !== panel && event.target !== active.mount.host) hide()
   }, true)
+
+  function currentThread(root) {
+    return root?.querySelector(marker)?.dataset.aboveComposerConversationId || null
+  }
+
+  function currentMount() {
+    if (active) return active.mount
+    if (mounts.size === 1) return mounts.values().next().value
+    const focusedRoot = document.activeElement?.closest(rootSelector)
+    for (const mount of mounts.values()) {
+      if (focusedRoot?.contains(mount.host)) return mount
+    }
+  }
+
+  function connectionState() {
+    const mount = currentMount()
+    if (document.hidden) return 'waiting'
+    if (!mount && mounts.size === 0) {
+      for (const root of document.querySelectorAll(rootSelector)) {
+        const toolbar = root.querySelector('[data-composer-trailing-controls]')
+        if (currentThread(root) && toolbar?.checkVisibility() && toolbar.offsetWidth) return 'missingControls'
+      }
+    }
+    if (!mount?.thread || !mount.host.isConnected) return 'waiting'
+    if (!mount.buttons.context.offsetWidth) return 'waiting'
+    if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return 'waiting'
+    if (!mount.data) return 'reading'
+    if (mount.data.error) return 'unavailable'
+    return 'connected'
+  }
+
+  function reportStatus() {
+    if (!globalThis.reportMeterStatus) return
+    const status = JSON.stringify({state: connectionState(), focused: document.hasFocus()})
+    if (status === lastStatus) return
+    lastStatus = status
+    globalThis.reportMeterStatus(status)
+  }
 
   function refresh(mount) {
     if (mount.pending) return
@@ -176,13 +220,16 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     if (!mount) return
     requests.delete(request)
     mount.pending = null
-    if ((data.selected || null) !== mount.thread && !data.error) return
+    if (!mount.host.isConnected) return
+    if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return
+    if (!data.error && (data.selected || null) !== mount.thread) return
     mount.receivedAt = performance.now()
     const showingQuota = active?.mount === mount && active.kind === 'quota'
     if (!showingQuota && JSON.stringify(data) === JSON.stringify(mount.data)) return
     mount.data = data
     updateArc(mount)
     if (active?.mount === mount) draw()
+    reportStatus()
   }
 
   function updateArc(mount) {
@@ -250,7 +297,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
   function reconcile() {
     const visible = new Map()
     for (const root of document.querySelectorAll(rootSelector)) {
-      const thread = root.querySelector(marker)?.dataset.aboveComposerConversationId || null
+      const thread = currentThread(root)
       for (const model of root.querySelectorAll(modelSelector)) {
         if (model.checkVisibility() && model.offsetWidth) visible.set(model, thread)
       }
@@ -278,10 +325,12 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
         native?.setAttribute('data-meter-replaced', '')
       }
       mount.nativePercent = ring?.ariaLabel.match(/([0-9]+)%/)?.[1]
-      if (mount.nativePercent == null && !mount.data && document.hasFocus()) refresh(mount)
       updateArc(mount)
       layout(mount)
     }
+    reportStatus()
+    const current = currentMount()
+    if (current?.thread && !current.data && document.hasFocus()) refresh(current)
     if (active) {
       panel.toggleAttribute('data-dark', dark)
       placePanel()
@@ -306,10 +355,16 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     })
     new MutationObserver(schedule).observe(document.documentElement, {attributes: true})
     window.addEventListener('resize', schedule)
+    window.addEventListener('focus', schedule)
+    document.addEventListener('focusin', schedule)
     document.addEventListener('scroll', placePanel, true)
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) hide()
-      else schedule()
+      if (document.hidden) {
+        hide()
+        reportStatus()
+      } else {
+        schedule()
+      }
     })
     setInterval(() => {
       if (document.hidden) return

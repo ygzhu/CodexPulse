@@ -1,5 +1,15 @@
 # Troubleshooting · 常见问题
 
+### Menu status · 菜单栏状态
+
+**需要重新启动客户端** means the running instance has no connection to this launcher. Save your work before confirming a restart. **连接失败** can indicate a missing model button, a stopped statistics process or no UI response within 30 seconds. If the statistics process stops, choose **重新启动并启用增强…** after your tasks finish. Check the ChatGPT installation and version. You can keep using ChatGPT directly. When the client is closed, a failed launch also offers **打开原版 ChatGPT**.
+
+「需要重新启动客户端」表示当前实例没有连接到本启动器。先保存工作再确认重启。「连接失败」可能是模型按钮位置发生变化、统计进程停止或 30 秒内未收到界面响应。如果统计进程停止，请等任务完成后选择「重新启动并启用增强…」。请检查客户端安装位置和版本。仍可直接使用 ChatGPT。若启动失败且客户端未运行，可以选择「打开原版 ChatGPT」。
+
+If login startup needs approval, use **在系统设置中管理登录项…**. If macOS rejects registration, keep the app in your Applications folder and open it manually.
+
+登录启动需要批准时，请选择「在系统设置中管理登录项…」。若系统拒绝注册，请将应用放在应用程序文件夹中并手动打开。
+
 ### No icons · 没有图标
 
 Finish active tasks and quit ChatGPT with ⌘Q. Open Codex Pulse, then open a local Codex chat with the model selector visible. Check for a single ring in narrow layouts. An application update can change the toolbar structure.

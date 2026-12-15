@@ -6,13 +6,15 @@
 
 ![鼠标依次悬停在输入框的三个图标上，查看上下文用量、速度与缓存曲线和账号额度](docs/images/hover.gif)
 
-*这段 9 秒演示使用模拟数据。[查看原尺寸动图](docs/images/hover.gif)*
+*这段 13.5 秒的演示展示了菜单栏操作示意和使用模拟数据的三张卡片。[查看原尺寸动图](docs/images/hover.gif)*
 
 ## 安装与启动
 
-需要 Apple Silicon、macOS 14 或更高版本、Xcode 命令行工具，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。集成功能在 macOS 15.5 和 ChatGPT 26.1209.41427 上验证过。桌面端升级可能改变界面结构和本地日志格式。
+需要 Apple Silicon、macOS 14 或更高版本、Xcode 命令行工具，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。在 macOS 15.5 上使用 ChatGPT 26.1209.41427 和 26.1212.21740 的独立配置测试了启动与连接。桌面端升级可能改变界面结构和本地日志格式。
 
-### 下载 Apple Silicon 版本
+### 下载已发布的 Apple Silicon 版本
+
+下方的 v0.1.0 需要每次通过启动器打开 ChatGPT。要使用本页演示的 v0.2.0 菜单栏和登录启动功能，请从当前源码构建。
 
 从 [v0.1.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.1.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
 
@@ -31,7 +33,13 @@ open "$HOME/Applications/Codex Pulse.app"
 
 ### 启动 Codex Pulse
 
-如果 ChatGPT 正在运行，请选 **等待退出**。等手头任务结束，再在 ChatGPT 中按 **⌘Q** 完全退出。启动器会重新打开客户端。以后使用增强功能时打开 **Codex Pulse**，直接启动 ChatGPT 即可使用原版界面。
+手动打开 **Codex Pulse** 时，如果 ChatGPT 未运行，启动器会带着增强功能打开它。点击菜单栏的心电图标查看状态。
+
+- **客户端未运行**　点击「启动 ChatGPT 并启用增强」。手动退出 ChatGPT 后，菜单栏仍会保留，客户端不会自动重开。
+- **需要重新启动客户端**　直接打开 ChatGPT 或更新后自动重启会产生独立进程。等任务完成后选择「重新启动并启用增强…」，确认后才会请求正常退出。选「稍后」可保持原状。若已在客户端取消退出，请在菜单中点「取消重启」。等待超过 15 秒后本次重启失效。
+- **等待本地会话**　请打开有本地用量记录的 Codex 对话。输入框图标可见且成功读取当前会话数据后，状态才会变为「已连接」。刷新同一进程中的页面会重新加载图标。
+- **登录时启动 Codex Pulse**　默认关闭。开启后，登录 Mac 时只启动菜单栏工具。若开关显示短横线，可从菜单进入系统设置批准登录项。
+- **退出 Codex Pulse**　有连接时，直接断开管道可能导致客户端退出。选择「随 ChatGPT 退出」会等待你正常退出客户端，等待期间可在菜单中取消。
 
 ## 使用
 
@@ -55,7 +63,7 @@ open "$HOME/Applications/Codex Pulse.app"
 
 ## 更新与卸载
 
-退出 ChatGPT 后，将 `~/Applications/Codex Pulse.app` 移至废纸篓即可卸载。需要更新时，从新版源码目录重新构建安装。卸载不影响会话记录。
+先关闭「登录时启动 Codex Pulse」，等任务结束后退出 ChatGPT 和 Codex Pulse，再将 `~/Applications/Codex Pulse.app` 移至废纸篓即可卸载。需要更新时，从新版源码目录重新构建安装。卸载不影响会话记录。
 
 [常见问题](docs/troubleshooting.md) · [参与贡献](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
 

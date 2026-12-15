@@ -16,7 +16,7 @@ app="$stage/Codex Pulse.app"
 contents="$app/Contents"
 resources="$contents/Resources"
 mkdir -p "$contents/MacOS" "$resources"/{host,ui,metrics} "$stage/Pulse.iconset"
-swiftc -O -target arm64-apple-macos14.0 -parse-as-library src/launcher/Launch.swift -o "$contents/MacOS/CodexPulse"
+swiftc -O -target arm64-apple-macos14.0 -parse-as-library src/launcher/*.swift -o "$contents/MacOS/CodexPulse"
 swift scripts/icon.swift "$stage/Pulse.iconset"
 iconutil -c icns "$stage/Pulse.iconset" -o "$resources/Pulse.icns"
 

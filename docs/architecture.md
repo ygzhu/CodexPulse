@@ -1,10 +1,14 @@
 # From the composer to a local measurement
 
-1. The [Swift launcher](../src/launcher/Launch.swift) waits for an existing client to quit if requested. It runs the Node executable shipped with ChatGPT.
-2. The [host](../src/host) starts ChatGPT with a debugging pipe, discovers desktop pages and installs the UI in an isolated script environment. Navigation creates a new environment.
+1. The [Swift launcher](../src/launcher/Launch.swift) owns a menu bar item and uses the macOS login item service on request. A login launch opens only the menu. A manual launch starts the bundled Node executable if ChatGPT is closed. Restart waits for the confirmed client to terminate and its host to exit. Cancellation, a different client launch or a 15-second timeout clears the request.
+2. The [host](../src/host) starts ChatGPT with a debugging pipe, discovers desktop pages and installs the UI in an isolated script environment. Navigation creates a new environment. The host sends newline-delimited JSON to the launcher with the child PID at startup and connection states thereafter. The menu receives no session identifiers or metrics. The focused page reports success only after mounting a visible indicator and reading the matching thread. A blank chat or a closed window can leave the launcher waiting for a local conversation.
 3. The [composer](../src/ui/composer.js) locates the model control inside each composer and tracks its conversation marker. It mounts a small group of buttons beside the control. It hides the matching native ring while the group is mounted. A document-level popover lets the card extend beyond the toolbar.
-4. On hover the host asks the [reader](../src/metrics/reader.py) for a snapshot. A request number associates each reply with its original composer. Removing a composer discards its pending reply. Open cards refresh about every four seconds. Idle windows prefer the native percentage.
+4. On the first focused mount for a local conversation and on hover, the host asks the [reader](../src/metrics/reader.py) for a snapshot. A request number associates each reply with its original composer. Removing a composer discards its pending reply. Open cards refresh about every four seconds. Idle windows prefer the native percentage.
 5. The reader looks up the exact unarchived local user thread in SQLite. It consumes complete JSONL records and retains the offset for the last file. It rebuilds the current window from replacement history after compaction, while retaining session totals.
+
+## Connection lifetime
+
+On macOS 15.5, isolated launches of ChatGPT 26.1209.41427 and 26.1212.21740 kept the pipe through page reloads. Starting a second process with the same profile and a pipe caused the second process to exit. The original process remained independent. Closing an established pipe also closed the test client. The menu therefore offers a confirmed restart for an independent client and can defer its own exit until ChatGPT quits. The launcher never requests a forced quit.
 
 ## Metrics
 

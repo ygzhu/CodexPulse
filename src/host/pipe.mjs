@@ -26,7 +26,8 @@ export class Desktop extends EventEmitter {
       buffered = messages.pop()
       for (const message of messages) this.#receive(JSON.parse(message))
     })
-    this.app.stdio[4].on('end', () => {
+    this.app.stdio[4].on('error', error => this.emit('error', error))
+    this.app.stdio[4].on('close', () => {
       for (const call of this.#calls.values()) call.reject(new Error('客户端连接已断开'))
       this.#calls.clear()
       this.emit('disconnect')

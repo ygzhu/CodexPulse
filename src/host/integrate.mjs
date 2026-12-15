@@ -5,13 +5,15 @@ import { fileURLToPath } from 'node:url'
 
 const world = 'Codex Pulse'
 const binding = 'requestMeterSnapshot'
+const statusBinding = 'reportMeterStatus'
+const pageStates = new Set(['waiting', 'reading', 'connected', 'unavailable', 'missingControls'])
 const threadPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
 function readResource(name) {
   return readFileSync(new URL('../ui/' + name, import.meta.url), 'utf8')
 }
 
-export function startReader() {
+export function startReader(onUnavailable) {
   const script = fileURLToPath(new URL('../metrics/reader.py', import.meta.url))
   const reader = spawn('/usr/bin/python3', ['-I', '-B', script], {
     stdio: ['pipe', 'pipe', 'inherit']
@@ -27,16 +29,21 @@ export function startReader() {
       respond({error: '无法解析用量统计结果'})
     }
   })
-  const unavailable = {error: '本地统计进程已断开，请重新启动 Codex Pulse'}
+  const unavailable = {error: '本地统计进程已断开，请从菜单栏重新启动 ChatGPT 并启用增强。'}
   let stopped = false
   function onStop() {
+    if (stopped) return
     stopped = true
+    if (!reader.stdin.writableEnded) onUnavailable?.()
     for (const respond of pending.splice(0)) respond(unavailable)
   }
   reader.on('error', onStop)
   reader.stdin.on('error', onStop)
   reader.on('close', onStop)
   return {
+    get stopped() {
+      return stopped
+    },
     read(thread) {
       if (stopped) return Promise.resolve(unavailable)
       return new Promise(resolve => {
@@ -58,31 +65,61 @@ export async function install(desktop) {
   const cards = readResource('cards.js')
   const composer = readResource('composer.js')
   const styles = [readResource('composer.css'), readResource('cards.css')]
-  const reader = startReader()
   const pages = new Map()
+  let activeSession
+  const reader = startReader(() => desktop.emit('state', 'failed'))
   const targets = new Set()
   desktop.once('disconnect', () => {
+    activeSession = undefined
+    targets.clear()
     pages.clear()
     reader.close()
   })
 
+  function reportUIState(state) {
+    // A stopped reader cannot serve another conversation in this process.
+    if (!reader.stopped) desktop.emit('state', state)
+  }
+
+  function reportPageState(session, {state, focused}) {
+    if (!pageStates.has(state)) return
+    if (focused) activeSession = session
+    if (!activeSession) {
+      reportUIState('waiting')
+      return
+    }
+    if (session !== activeSession) return
+    reportUIState(state)
+  }
+
+  function detach(session) {
+    pages.delete(session)
+    if (activeSession === session) {
+      activeSession = undefined
+      reportUIState('waiting')
+    }
+  }
+
   async function mount(session, frame) {
     const page = pages.get(session)
     if (!page || frame.parentId) return
+    if (page.loader === frame.loaderId) return
+    if (activeSession === session) reportUIState('waiting')
     if (!isDesktopPage(frame.url)) {
       page.loader = null
       page.context = null
       return
     }
-    if (page.loader === frame.loaderId && page.context !== null) return
     page.loader = frame.loaderId
     page.context = null
     const {executionContextId} = await desktop.send('Page.createIsolatedWorld', {
       frameId: frame.id, worldName: world
     }, session)
-    if (page.loader !== frame.loaderId || page.context === executionContextId) return
+    if (pages.get(session) !== page || page.loader !== frame.loaderId) return
     page.context = executionContextId
-    await desktop.send('Runtime.addBinding', {name: binding, executionContextId}, session)
+    for (const name of [binding, statusBinding]) {
+      await desktop.send('Runtime.addBinding', {name, executionContextId}, session)
+    }
     for (const expression of [cards, composer]) {
       const evaluation = await desktop.send('Runtime.evaluate', {
         expression, contextId: executionContextId
@@ -102,21 +139,29 @@ export async function install(desktop) {
     if (type !== 'page' || !isDesktopPage(url) || targets.has(targetId)) return
     targets.add(targetId)
     const {sessionId} = await desktop.send('Target.attachToTarget', {targetId, flatten: true})
-    const page = {context: null}
+    if (!targets.has(targetId)) return
+    const page = {targetId, context: null}
     pages.set(sessionId, page)
     await desktop.send('Page.enable', {}, sessionId)
     const {frameTree} = await desktop.send('Page.getFrameTree', {}, sessionId)
-    await mount(sessionId, frameTree.frame)
+    if (page.loader === undefined) await mount(sessionId, frameTree.frame)
   }
 
   async function deliver(event, session) {
     const {name, payload, executionContextId} = event
-    if (name !== binding || pages.get(session)?.context !== executionContextId) return
+    const page = pages.get(session)
+    if (!page || page.context !== executionContextId) return
+    if (name === statusBinding) {
+      reportPageState(session, JSON.parse(payload))
+      return
+    }
+    if (name !== binding) return
+    const loader = page.loader
     const {thread, request} = JSON.parse(payload)
     if (!Number.isSafeInteger(request)) return
     const valid = thread === null || (typeof thread === 'string' && threadPattern.test(thread))
     const data = valid ? await reader.read(thread) : {error: '当前会话没有可用的本地用量记录。'}
-    if (pages.get(session)?.context !== executionContextId) return
+    if (pages.get(session) !== page || page.loader !== loader) return
     const result = await desktop.send('Runtime.callFunctionOn', {
       executionContextId,
       functionDeclaration: 'function (request, data) { globalThis.receiveMeterSnapshot(request, data) }',
@@ -125,14 +170,35 @@ export async function install(desktop) {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception.description)
   }
 
-  function report(error) {
+  function reportFailure(error, session) {
     console.error('Codex Pulse:', error.message)
+    if (!activeSession || activeSession === session) desktop.emit('state', 'failed')
   }
-  desktop.on('Target.targetCreated', event => attach(event).catch(report))
-  desktop.on('Target.targetInfoChanged', event => attach(event).catch(report))
-  desktop.on('Target.detachedFromTarget', ({sessionId}) => pages.delete(sessionId))
-  desktop.on('Target.targetDestroyed', ({targetId}) => targets.delete(targetId))
-  desktop.on('Page.frameNavigated', ({frame}, session) => mount(session, frame).catch(report))
-  desktop.on('Runtime.bindingCalled', (event, session) => deliver(event, session).catch(report))
+
+  function discover(event) {
+    attach(event).catch(error => {
+      if (targets.has(event.targetInfo.targetId)) reportFailure(error)
+    })
+  }
+
+  desktop.on('Target.targetCreated', discover)
+  desktop.on('Target.targetInfoChanged', discover)
+  desktop.on('Target.detachedFromTarget', ({sessionId}) => detach(sessionId))
+  desktop.on('Target.targetDestroyed', ({targetId}) => {
+    targets.delete(targetId)
+    for (const [session, page] of pages) {
+      if (page.targetId === targetId) detach(session)
+    }
+  })
+  desktop.on('Page.frameNavigated', ({frame}, session) => {
+    mount(session, frame).catch(error => {
+      if (pages.get(session)?.loader === frame.loaderId) reportFailure(error, session)
+    })
+  })
+  desktop.on('Runtime.bindingCalled', (event, session) => {
+    deliver(event, session).catch(error => {
+      if (pages.get(session)?.context === event.executionContextId) reportFailure(error, session)
+    })
+  })
   await desktop.send('Target.setDiscoverTargets', {discover: true, filter: [{type: 'page'}]})
 }
