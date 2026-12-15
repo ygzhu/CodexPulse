@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 · Unreleased
+
+- Added generation time and output tokens to message samples and input and reused tokens to request samples on the session chart.
+- Added a session cache hit rate weighted by request input size. Expand the session details to inspect the totals.
+- Excluded repeated completed messages with the same ID from speed statistics.
+
 ## [0.3.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.3.0) · 2026-12-15
 
 - Standardized token counts on the context and session cards to K (1K = 1,000 tokens).

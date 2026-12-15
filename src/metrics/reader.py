@@ -177,11 +177,14 @@ class SessionMetrics:
     def __init__(self):
         self.turn_ids = set()
         self.response_ids = set()
+        self.measured_message_ids = set()
         self.compaction_count = 0
         self.last_compacted_at = None
         self.total_tokens = None
         self.message_tokens = 0
         self.message_time_ms = 0
+        self.cache_sample_input = 0
+        self.cache_sample_reused = 0
         self.peak = None
         self.speeds = deque(maxlen=TREND_SAMPLES)
         self.hits = deque(maxlen=TREND_SAMPLES)
@@ -228,8 +231,18 @@ class SessionMetrics:
         usage = payload["usage"]
         inputs = usage.get("input_tokens")
         cached = usage.get("cached_input_tokens")
-        if inputs and cached is not None and 0 <= cached <= inputs:
-            self.hits.append({"at": timestamp_ms(record), "value": cached * 100 / inputs})
+        if type(inputs) is not int or inputs <= 0:
+            return
+        if type(cached) is not int or not 0 <= cached <= inputs:
+            return
+        self.hits.append({
+            "at": timestamp_ms(record),
+            "value": cached * 100 / inputs,
+            "input": inputs,
+            "cached": cached,
+        })
+        self.cache_sample_input += inputs
+        self.cache_sample_reused += cached
 
     def record_message(self, payload):
         tokens = payload.get("content_token_count")
@@ -240,23 +253,37 @@ class SessionMetrics:
         duration = completed - started
         if duration < MIN_SPEED_SAMPLE_MS:
             return
+        message_id = payload["item"].get("id")
+        if message_id:
+            if message_id in self.measured_message_ids:
+                return
+            self.measured_message_ids.add(message_id)
         speed = tokens * MILLISECONDS_PER_SECOND / duration
         self.message_tokens += tokens
         self.message_time_ms += duration
         if self.peak is None or speed > self.peak:
             self.peak = speed
-        self.speeds.append({"at": completed, "value": speed})
+        self.speeds.append({
+            "at": completed,
+            "value": speed,
+            "output": tokens,
+            "durationMs": duration,
+        })
 
     def summary(self):
         average = None
         if self.message_time_ms:
             average = self.message_tokens * MILLISECONDS_PER_SECOND / self.message_time_ms
+        session_cache = None
+        if self.cache_sample_input:
+            session_cache = {"input": self.cache_sample_input, "cached": self.cache_sample_reused}
         return {
             "turns": len(self.turn_ids) or None,
             "steps": len(self.response_ids) or None,
             "compactionCount": self.compaction_count,
             "lastCompactedAt": self.last_compacted_at,
             "totalTokens": self.total_tokens,
+            "sessionCache": session_cache,
             "speed": self.speeds[-1]["value"] if self.speeds else None,
             "averageSpeed": average,
             "peakSpeed": self.peak,

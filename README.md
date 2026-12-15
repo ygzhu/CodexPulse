@@ -6,13 +6,15 @@ Hover over the icons beside the model picker to see how much context is left, ho
 
 ![Hovering over the composer icons reveals context usage, speed and cache trends, and quota reset times](docs/images/hover.gif)
 
-*This 16-second demo shows an illustrated menu bar, a breakdown of tool output and the other two cards with synthetic data. [View full size](docs/images/hover.gif).*
+*This 16-second demo uses synthetic data to show the menu bar, tool output breakdown, speed and cache samples, and quota windows. [View full size](docs/images/hover.gif).*
 
 ## Try it
 
 **Compatibility** · Apple Silicon, macOS 14 or later, Xcode Command Line Tools, and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. Launch and connection tests used isolated profiles on macOS 15.5 with ChatGPT 26.1209.41427 and 26.1212.21740. The app relies on private UI structure and local log formats that can change with desktop updates.
 
 ### Download for Apple Silicon
+
+The speed and cache details shown above are available in the v0.4.0 source build. The v0.3.0 download includes the previous session card.
 
 Download the app ZIP and its `.sha256` file from [v0.3.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.3.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.3.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
@@ -51,7 +53,11 @@ Hold the pointer over an icon for about 200 ms. Move into the card to expand row
 
 The context card ranks categories by estimated tokens and numbers the top three. Expand **消息** to compare user and assistant text, or **工具调用** and **工具输出** to see the largest tool groups. Unrecognized tools and unmatched results count toward **未分类**.
 
-**较上次** shows the change between consecutive recorded window totals with the same capacity. Compaction resets the comparison. The card shows the compaction count and the latest recorded time when available. Speeds describe completed assistant messages. Quota snapshots can be stale or belong to an earlier account. See [metric definitions](docs/architecture.md#metrics) for the calculations.
+**较上次** shows the change between consecutive recorded window totals with the same capacity. Compaction resets the comparison. The card shows the compaction count and the latest recorded time when available.
+
+Hover over the blue line for generation time, output tokens and speed for one completed assistant message. The green line shows input tokens, reused tokens and the cache hit rate for one model request. Each series has its own timestamps and up to 14 samples.
+
+The session card shows the latest measured request's hit rate and the session rate separately. The session rate divides total cached input by total input across requests with valid cache data. Expand **更多统计** for both totals. Quota snapshots can be stale or belong to an earlier account. See [metric definitions](docs/architecture.md#metrics) for the calculations.
 
 ## Privacy and trust
 

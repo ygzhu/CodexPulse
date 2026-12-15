@@ -39,6 +39,14 @@ def usage_event(usage):
     }
 
 
+def model_request(response_id, usage, *, model="sample-model"):
+    return {
+        "type": "token_usage_record",
+        "timestamp": SAMPLE_TIME.isoformat(),
+        "payload": {"response_id": response_id, "usage": usage, "model": model},
+    }
+
+
 def completed_message(*, tokens=60, start=SAMPLE_MS, duration=1000):
     return {
         "type": "event_msg",
@@ -186,6 +194,7 @@ class ReaderTests(unittest.TestCase):
         current = self.reader.metrics(THREAD_ID)
         self.assertEqual(current["used"], self.usage["total_tokens"])
         self.assertEqual(current["cached"], 0)
+        self.assertIsNone(current["sessionCache"])
         self.assertEqual(current["categories"]["results"], 0)
         self.assertGreater(current["categories"]["agents"], 0)
         self.assertEqual(sum(current["breakdown"].get("results", {}).values()), 0)
@@ -238,7 +247,51 @@ class ReaderTests(unittest.TestCase):
         self.append(completed_message(tokens=10, duration=250), tool, unmeasured)
         current = self.reader.metrics(THREAD_ID)
         self.assertEqual(current["speed"], 40)
-        self.assertEqual(current["speeds"], [{"at": SAMPLE_MS + 250, "value": 40}])
+        self.assertEqual(current["speeds"], [
+            {"at": SAMPLE_MS + 250, "value": 40, "output": 10, "durationMs": 250},
+        ])
+
+    def test_speed_deduplicates_only_valid_messages_with_an_id(self):
+        incomplete = completed_message(duration=0)
+        incomplete["payload"]["item"]["id"] = "first-message"
+        first = completed_message(tokens=60, duration=1000)
+        first["payload"]["item"]["id"] = "first-message"
+        anonymous = completed_message(tokens=80, start=SAMPLE_MS + 1000, duration=2000)
+        self.append(incomplete, first, first, anonymous, anonymous)
+        snapshot = self.reader.metrics(THREAD_ID)
+        self.assertEqual(len(snapshot["speeds"]), 3)
+        self.assertAlmostEqual(snapshot["averageSpeed"], (60 + 80 + 80) / (1 + 2 + 2))
+
+    def test_unusable_cache_records_do_not_count_as_cache_misses(self):
+        self.append(
+            model_request("missing-cache", {"input_tokens": 1024}),
+            model_request("empty", {"input_tokens": 0, "cached_input_tokens": 0}),
+            model_request("invalid-input", {"input_tokens": True, "cached_input_tokens": 0}),
+            model_request("invalid-cache", {"input_tokens": 1024, "cached_input_tokens": False}),
+            model_request("negative", {"input_tokens": 1024, "cached_input_tokens": -1}),
+            model_request("over-limit", {"input_tokens": 1024, "cached_input_tokens": 2048}),
+        )
+        snapshot = self.reader.metrics(THREAD_ID)
+        self.assertIsNone(snapshot["sessionCache"])
+        self.assertEqual(snapshot["hits"], [])
+
+    def test_session_cache_spans_model_changes_and_outlives_the_chart(self):
+        initial_input = self.usage["input_tokens"]
+        fully_cached = model_request("fully-cached", {**self.usage, "cached_input_tokens": initial_input})
+        self.append(fully_cached, fully_cached)
+        recent_requests = 14
+        usage = {"input_tokens": 2048, "cached_input_tokens": 1024}
+        for index in range(recent_requests):
+            self.append(model_request(f"follow-up-{index}", usage, model="second-model"))
+        snapshot = self.reader.metrics(THREAD_ID)
+        self.assertEqual(snapshot["model"], "second-model")
+        self.assertEqual(snapshot["hits"], [
+            {"at": SAMPLE_MS, "value": 50, "input": 2048, "cached": 1024}
+        ] * recent_requests)
+        self.assertEqual(snapshot["sessionCache"], {
+            "input": initial_input + recent_requests * 2048,
+            "cached": initial_input + recent_requests * 1024,
+        })
 
     def test_compaction_waits_for_complete_measurement_and_rebuilds_categories(self):
         self.append({"type": "response_item", "payload": message("old")}, usage_event(self.usage))
@@ -317,7 +370,10 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(waiting["totalTokens"], 30000)
         self.assertEqual(waiting["steps"], 1)
         self.assertEqual(waiting["turns"], 1)
-        self.assertEqual(waiting["hits"], [{"at": SAMPLE_MS, "value": 0}])
+        self.assertEqual(waiting["hits"], [
+            {"at": SAMPLE_MS, "value": 0, "input": self.usage["input_tokens"], "cached": 0},
+        ])
+        self.assertEqual(waiting["sessionCache"], {"input": self.usage["input_tokens"], "cached": 0})
 
         self.append(
             completed_message(tokens=80, start=SAMPLE_MS + 1000, duration=2000),

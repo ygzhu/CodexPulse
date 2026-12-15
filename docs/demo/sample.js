@@ -2,15 +2,24 @@
 const sampledAt = new Date(2026, 0, 5, 10, 30).getTime()
 const minute = 60_000
 
-function trend(values) {
-  return values.map((value, index) => ({
+const speeds = [62, 69, 60, 34, 42, 79, 91, 65, 27, 44, 66, 70, 85, 73].map((value, index, values) => {
+  const seconds = 2 + index % 4
+  return {
+    at: sampledAt - (values.length - index - 1) * minute - 12000,
+    value,
+    durationMs: seconds * 1000,
+    output: value * seconds
+  }
+})
+const hits = [94, 96, 95, 96, 96, 93, 94, 48, 90, 93, 94, 96, 95, 96].map((value, index, values) => {
+  const input = 159000 - (values.length - index - 1) * 1000
+  return {
     at: sampledAt - (values.length - index - 1) * minute,
-    value
-  }))
-}
-
-const speeds = trend([62, 69, 60, 34, 42, 79, 91, 65, 27, 44, 66, 70, 85, 73])
-const hits = trend([94, 96, 95, 96, 96, 93, 94, 48, 90, 93, 94, 96, 95, 96])
+    value,
+    input,
+    cached: input * value / 100
+  }
+})
 const snapshot = {
   selected: 'sample',
   model: document.getElementById('model').textContent,
@@ -18,6 +27,7 @@ const snapshot = {
   limit: 258400,
   input: 159000,
   cached: 152640,
+  sessionCache: {input: 4200000, cached: 3847200},
   output: 1000,
   contextDelta: 8320,
   compactionCount: 2,

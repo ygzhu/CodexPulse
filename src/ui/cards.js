@@ -189,13 +189,13 @@
     const last = Math.max(...samples.map(point => point.at))
     const speedScale = Math.max(1, ...data.speeds.map(point => point.value))
     const points = []
-    function series({ records, scale, color, format, fill }) {
+    function series({ records, scale, color, kind, fill }) {
       if (!records.length) return
       const line = records.map(record => ({
         x: first === last ? width / 2 : width * (record.at - first) / (last - first),
         y: height * (1 - record.value / scale),
-        at: record.at,
-        label: format(record.value),
+        record,
+        kind,
         color
       }))
       points.push(...line)
@@ -218,35 +218,64 @@
         x1: 0, x2: width, y1: y, y2: y, stroke: 'var(--meter-subtle)', 'stroke-dasharray': '3 4', opacity: 0.45
       })
     }
-    series({ records: data.speeds, scale: speedScale, color: 'var(--chart-blue)', format: speedText, fill: true })
-    series({
-      records: data.hits, scale: 100, color: 'var(--chart-green)',
-      format: value => '命中 ' + value.toFixed(1) + '%'
-    })
+    series({ records: data.speeds, scale: speedScale, color: 'var(--chart-blue)', kind: 'speed', fill: true })
+    series({ records: data.hits, scale: 100, color: 'var(--chart-green)', kind: 'hit' })
     const legend = append(plot, 'div', 'meter-chart-header')
     if (data.speeds.length) append(legend, 'span', 'meter-series speed', '速度 (tok/s)')
     if (data.hits.length) append(legend, 'span', 'meter-series hit', '缓存命中率 (%)')
+    const breakdown = append(plot, 'div', 'meter-chart-header meter-sample')
+    breakdown.hidden = true
+    const durationOrInput = append(breakdown, 'span', '')
+    const outputOrReuse = append(breakdown, 'span', '')
     const marker = svgElement(graph, 'circle', { r: 3.8, visibility: 'hidden', stroke: 'var(--meter-bg)' })
-    graph.addEventListener('pointermove', event => {
+    function inspect(event) {
       const cursor = new DOMPoint(event.clientX, event.clientY).matrixTransform(graph.getScreenCTM().inverse())
       const distance = point => Math.hypot(point.x - cursor.x, point.y - cursor.y)
-      const nearest = points.reduce((best, point) => distance(point) < distance(best) ? point : best)
-      title.textContent = new Date(nearest.at).toLocaleTimeString('zh-CN')
-      readout.textContent = nearest.label
+      const nearest = points.reduce((best, point) => {
+        if (point.x === best.x && point.y === best.y && point.kind !== best.kind) {
+          // Let both series be inspected when their samples occupy the same pixel.
+          const preferred = cursor.y < point.y ? 'hit' : 'speed'
+          return point.kind === preferred ? point : best
+        }
+        return distance(point) < distance(best) ? point : best
+      })
+      const {record, kind} = nearest
+      const time = new Date(record.at).toLocaleTimeString('zh-CN')
+      title.className = 'meter-series ' + kind
+      readout.className = 'meter-sample'
+      if (kind === 'speed') {
+        title.textContent = '消息完成 · ' + time
+        readout.textContent = speedText(record.value)
+        durationOrInput.textContent = '生成 ' + record.durationMs / 1000 + ' 秒'
+        outputOrReuse.textContent = '输出 ' + formatTokens(record.output)
+      } else {
+        title.textContent = '模型请求 · ' + time
+        readout.textContent = '命中 ' + record.value.toFixed(1) + '%'
+        durationOrInput.textContent = '输入 ' + formatTokens(record.input)
+        outputOrReuse.textContent = '复用 ' + formatTokens(record.cached)
+      }
+      legend.hidden = true
+      breakdown.hidden = false
       marker.setAttribute('cx', nearest.x)
       marker.setAttribute('cy', nearest.y)
       marker.setAttribute('fill', nearest.color)
       marker.setAttribute('visibility', 'visible')
-    })
+    }
+    graph.addEventListener('pointerenter', inspect)
+    graph.addEventListener('pointermove', inspect)
     graph.addEventListener('pointerleave', () => {
+      title.className = ''
+      readout.className = ''
       title.textContent = caption
       readout.textContent = count
+      legend.hidden = false
+      breakdown.hidden = true
       marker.setAttribute('visibility', 'hidden')
     })
   }
 
   function renderSession(card, data) {
-    append(card, 'div', 'meter-row meter-muted', '会话统计')
+    row(card, '会话统计', '速度按已完成消息统计').classList.add('meter-heading')
     row(card, '轮次 / 模型请求', (data.turns ?? '—') + ' / ' + (data.steps ?? '—'))
     row(card, '实际模型', data.model || '—')
     row(card, '累计 Token', formatTokens(data.totalTokens))
@@ -255,7 +284,9 @@
     row(card, '最近速度', speedText(data.speed))
     renderChart(card, data)
     const share = cacheShare(data)
-    row(card, '缓存命中', share === null ? '—' : percent(share, 1))
+    row(card, '最近请求缓存命中率', share === null ? '—' : percent(share, 1))
+    const cache = data.sessionCache
+    row(card, '会话累计缓存命中率', cache ? percent(cache.cached, cache.input) : '—')
     const latency = Number.isFinite(data.ttftMs) ? (data.ttftMs / 1000).toFixed(2) + ' 秒' : '—'
     row(card, '首 Token 延迟', latency)
     const details = append(card, 'details', 'meter-details meter-separated')
@@ -263,7 +294,10 @@
     append(details, 'summary', 'meter-row', '更多统计')
     row(details, '最近请求输入', formatTokens(data.input))
     row(details, '最近请求输出', formatTokens(data.output))
-    append(details, 'p', 'meter-note', '速度按已完成的助手消息正文计算，忽略生成不足 250 毫秒的消息。平均值按生成时长加权，峰值取单条消息的最高均速。缓存按模型请求统计，与消息的时间可能不同。')
+    row(details, '有效请求累计输入', formatTokens(cache?.input))
+    row(details, '累计缓存复用', formatTokens(cache?.cached))
+    append(details, 'p', 'meter-note', '累计命中率等于累计缓存复用量除以累计输入量，仅计入缓存数据完整且有效的请求。')
+    append(details, 'p', 'meter-note', '速度按已完成的助手消息正文计算，忽略生成不足 250 毫秒的消息。平均值按生成时长加权，峰值取单条消息的最高均速。消息和请求分别采样。')
   }
 
   function windowName(minutes) {
