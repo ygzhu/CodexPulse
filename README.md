@@ -12,6 +12,12 @@ Hover over the icons beside the model picker to see how much context is left, ho
 
 **Compatibility** · Apple Silicon, macOS 14 or later, Xcode Command Line Tools, and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. The integration was tested on macOS 15.5 with ChatGPT 26.1209.41427. The app relies on private UI structure and local log formats that can change with desktop updates.
 
+### Download for Apple Silicon
+
+Download the app ZIP and its `.sha256` file from [v0.1.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.1.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
+
+### Build from source
+
 Get the source via **Code → Download ZIP** or clone this repository. Extract it and run these commands from the project root.
 
 ```sh
@@ -22,6 +28,8 @@ open "$HOME/Applications/Codex Pulse.app"
 ```
 
 The first command downloads two Python packages and the tokenizer vocabulary. The second runs checks and builds an ad hoc signed app. Installation targets your own Applications folder and refuses to replace an existing copy.
+
+### Launch Codex Pulse
 
 If ChatGPT is already open, select **等待退出** (wait for quit). Finish any running tasks and press **⌘Q** in ChatGPT. The launcher reopens it with the indicators enabled. For subsequent sessions, open **Codex Pulse**. Launching ChatGPT directly starts the standard interface.
 

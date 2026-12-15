@@ -12,6 +12,12 @@
 
 需要 Apple Silicon、macOS 14 或更高版本、Xcode 命令行工具，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。集成功能在 macOS 15.5 和 ChatGPT 26.1209.41427 上验证过。桌面端升级可能改变界面结构和本地日志格式。
 
+### 下载 Apple Silicon 版本
+
+从 [v0.1.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.1.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
+
+### 从源码构建
+
 在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
 
 ```sh
@@ -22,6 +28,8 @@ open "$HOME/Applications/Codex Pulse.app"
 ```
 
 准备脚本下载两个 Python 依赖和分词词表。检查脚本构建应用、进行本地临时签名并运行测试。安装脚本把应用放入当前用户的「应用程序」文件夹，已有同名应用时会停止。
+
+### 启动 Codex Pulse
 
 如果 ChatGPT 正在运行，请选 **等待退出**。等手头任务结束，再在 ChatGPT 中按 **⌘Q** 完全退出。启动器会重新打开客户端。以后使用增强功能时打开 **Codex Pulse**，直接启动 ChatGPT 即可使用原版界面。
 

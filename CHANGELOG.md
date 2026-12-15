@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 · Unreleased
+## [0.1.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0) · 2026-12-15
 
 - Added hover cards for context, session statistics and recorded account limits.
 - Added message speed, cache reuse, time to first token and recent trends.
