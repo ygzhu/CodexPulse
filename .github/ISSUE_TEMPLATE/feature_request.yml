@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest an improvement to the composer or metrics.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: Use an example without private data.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How should it work?

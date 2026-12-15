@@ -1,0 +1,26 @@
+name: Draft macOS release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Check tag against the app version
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' src/launcher/Info.plist)
+          test "$GITHUB_REF_NAME" = "v$version"
+      - run: ./scripts/prepare.sh
+      - run: ./scripts/check.sh
+      - run: ./scripts/package.sh
+      - name: Create a draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 \
+            --draft --verify-tag --generate-notes --title "Codex PowerTools $GITHUB_REF_NAME"

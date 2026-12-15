@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex PowerTools · 示例数据</title>
+<style>
+  body { margin: 0; font: 13px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif }
+  [data-composer-trailing-controls] {
+    position: fixed;
+    bottom: 24px;
+    left: 10px;
+    box-sizing: border-box;
+    width: 314px;
+    height: 52px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    background: white;
+    border: 1px solid #d8e1ee;
+    border-radius: 16px;
+    box-shadow: 0 6px 18px #19335c10;
+    color: #16181b;
+  }
+  [data-codex-meter-panel] { translate: 0 -13px }
+  .add { margin-right: auto }
+  button { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 14px 0 0; font: inherit; color: inherit }
+  button span { color: #898e98 }
+  .send { background: #18191b; border-radius: 50%; padding: 5px; margin-left: 12px }
+  svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; fill: none }
+</style>
+<main data-codex-composer-root>
+  <div data-above-composer-conversation-id="sample"></div>
+  <div data-composer-trailing-controls>
+    <svg class="add" viewBox="0 0 20 20"><path d="M10 3v14 M3 10h14"/></svg>
+    <button data-composer-navigation-target="reasoning">
+      <svg viewBox="0 0 20 20"><path stroke="none" fill="currentColor" d="M11 1 3 12h6l-1 7 9-12h-7Z"/></svg>
+      GPT-5.4 <span>高</span>
+    </button>
+    <svg viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 10a6 6 0 0 0 12 0 M10 16v2"/></svg>
+    <svg class="send" viewBox="0 0 20 20"><path stroke="white" d="M10 17V3 M4 9l6-6 6 6"/></svg>
+  </div>
+</main>
+<script src="../../src/ui/cards.js"></script>
+<script src="../../src/ui/composer.js"></script>
+<script type="module" src="sample.js"></script>
+</html>

@@ -1,0 +1,172 @@
+.meter-card {
+  --chart-blue: #2679ec;
+  --chart-green: #5a9c35;
+  padding: 9px 13px 10px;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--meter-text);
+  text-align: left;
+  white-space: normal;
+}
+
+.meter-card .blue { background: var(--chart-blue); }
+.meter-card .orange { background: #f57709; }
+.meter-card .teal { background: #059e98; }
+.meter-card .purple { background: #9562ef; }
+.meter-card .brown { background: #996e54; }
+.meter-card .indigo { background: #6466ee; }
+.meter-card .slate { background: #8496b2; }
+.meter-card .unclassified { background: #adc6ec; }
+.meter-card .empty {
+  background: var(--meter-fill);
+  box-shadow: inset 0 0 0 1px var(--meter-line);
+}
+
+.meter-card strong { font-weight: 570; }
+.meter-card .meter-muted { color: var(--meter-subtle); }
+.meter-card .meter-title { font-weight: 650; }
+.meter-card .meter-row,
+.meter-card .meter-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 25px;
+}
+.meter-card .meter-value {
+  max-width: 64%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.meter-card .meter-heading .meter-value {
+  font-size: 11px;
+  color: var(--meter-subtle);
+  font-weight: normal;
+}
+.meter-card .meter-bar {
+  display: flex;
+  position: relative;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 5px;
+  margin: 6px 0 8px;
+  background: color-mix(in srgb, var(--meter-text) 10%, transparent);
+}
+.meter-card .meter-bar span {
+  flex-shrink: 0;
+}
+.meter-card .meter-swatch {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 3px;
+}
+.meter-card .meter-category { flex: 1; }
+.meter-card .meter-count { text-align: right; }
+.meter-card .meter-ratio {
+  min-width: 49px;
+  text-align: right;
+}
+.meter-card .meter-note {
+  margin: 3px 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--meter-subtle);
+}
+.meter-card .meter-separated {
+  border-top: 1px solid var(--meter-line);
+  margin-top: 8px;
+  padding-top: 6px;
+}
+.meter-card .meter-cache .meter-swatch { border-radius: 50%; }
+.meter-card .meter-cache .meter-bar { margin-top: 4px; }
+.meter-card summary {
+  border-radius: 5px;
+  cursor: pointer;
+  list-style: none;
+}
+.meter-card summary:hover { background: var(--meter-fill); }
+.meter-card summary::-webkit-details-marker { display: none; }
+.meter-card summary .meter-category::after,
+.meter-card .meter-separated summary::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 2px 2px 5px;
+  border-top: 1.5px solid var(--meter-subtle);
+  border-right: 1.5px solid var(--meter-subtle);
+  transform: rotate(45deg);
+}
+.meter-card details[open] summary .meter-category::after,
+.meter-card details[open].meter-separated summary::after {
+  transform: translateY(-1px) rotate(135deg);
+}
+.meter-card .meter-separated summary { justify-content: flex-start; gap: 2px; }
+.meter-card .meter-details:not(.meter-separated) .meter-note { margin: 0 0 5px 18px; }
+.meter-card .meter-plot {
+  margin: 7px 0;
+  padding: 7px 9px;
+  border: 1px solid var(--meter-line);
+  border-radius: 10px;
+  background: var(--meter-fill);
+}
+.meter-card .meter-chart-header {
+  min-height: 16px;
+  color: var(--meter-subtle);
+  font-size: 11px;
+}
+.meter-card .meter-plot svg {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  cursor: crosshair;
+}
+.meter-card .meter-series::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin: 0 4px 3px 0;
+  border-radius: 2px;
+}
+.meter-card .speed::before { background: var(--chart-blue); }
+.meter-card .hit::before { background: var(--chart-green); }
+.meter-card .meter-refresh {
+  display: grid;
+  place-content: center;
+  color: inherit;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.meter-card .meter-refresh:hover { background: var(--meter-fill); }
+.meter-card .meter-provider {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+}
+.meter-card .meter-provider::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chart-blue);
+}
+.meter-card .meter-quota { margin-top: 5px; }
+.meter-card .meter-quota .meter-muted {
+  margin-left: auto;
+  font-size: 12px;
+}
+.meter-card .meter-tick {
+  position: absolute;
+  width: 1.5px;
+  height: 100%;
+  background: var(--meter-text);
+}

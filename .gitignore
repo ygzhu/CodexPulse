@@ -1,0 +1,15 @@
+.DS_Store
+.build/
+dist/
+vendor/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.app/
+*.sqlite*
+*.jsonl
+*.log
+*.p12
+*.key

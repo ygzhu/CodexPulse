@@ -1,0 +1,94 @@
+:host {
+  --meter-text: #191b21;
+  --meter-subtle: #6c717e;
+  --meter-fill: #f5f6f8;
+  --meter-line: #e7e8eb;
+  --meter-bg: #fff;
+  --accent: #176cf3;
+  --tint: #e7f0ff;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: var(--meter-text);
+  -webkit-app-region: no-drag;
+}
+:host([data-dark]) {
+  --meter-text: #f1f1f4;
+  --meter-subtle: #acb0ba;
+  --meter-fill: #303136;
+  --meter-line: #414248;
+  --meter-bg: #232429;
+  --accent: #77adff;
+  --tint: #223f68;
+}
+* { box-sizing: border-box }
+:host([data-codex-meters]) {
+  display: flex;
+  pointer-events: auto;
+  height: 28px;
+  align-items: center;
+  padding-right: 8px;
+  gap: 2px;
+}
+:host([data-codex-meters])::after {
+  content: "";
+  width: 1px;
+  height: 14px;
+  background: var(--meter-line);
+  margin-left: 5px;
+}
+button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--meter-subtle);
+  width: 25px;
+  height: 26px;
+  border-radius: 8px;
+  cursor: default;
+  font: inherit;
+}
+button:hover, button[aria-expanded="true"], button:focus-visible {
+  background: var(--tint);
+  color: var(--accent);
+}
+button:focus-visible { outline: 2px solid var(--accent) }
+svg { display: block }
+:host([data-compact]) { padding-right: 2px }
+:host([data-compact]) button { width: 21px }
+:host([data-compact])::after { display: none }
+:host([data-folded]) button:not([data-kind="context"]) { display: none }
+:host([data-codex-meter-panel]) {
+  position: fixed;
+  display: block;
+  z-index: 2147483600;
+  pointer-events: auto;
+  width: min(314px, calc(100vw - 20px));
+  border: 1px solid var(--meter-line);
+  border-radius: 14px;
+  background: var(--meter-bg);
+  box-shadow: 0 8px 30px #00000016, 0 1px 5px #0000000e;
+}
+:host([data-codex-meter-panel][hidden]), [hidden] { display: none !important }
+:host([data-codex-meter-panel])::after {
+  content: "";
+  position: absolute;
+  background: var(--meter-bg);
+  width: 11px;
+  height: 11px;
+  bottom: -7px;
+  left: var(--arrow);
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid var(--meter-line);
+  border-bottom: 1px solid var(--meter-line);
+}
+:host([data-below])::after { bottom: auto; top: -7px; transform: translateX(-50%) rotate(225deg) }
+.scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+  scrollbar-width: thin;
+}
+.tabs { display: flex; gap: 4px; padding: 10px 12px 0 }
+.tabs button { flex: 1; width: auto; font-size: 12px }
+.notice { margin: 0; padding: 16px; color: var(--meter-subtle) }
