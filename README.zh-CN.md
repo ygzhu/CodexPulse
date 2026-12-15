@@ -14,9 +14,7 @@
 
 ### 下载已发布的 Apple Silicon 版本
 
-下方的 v0.1.0 需要每次通过启动器打开 ChatGPT。要使用本页演示的 v0.2.0 菜单栏和登录启动功能，请从当前源码构建。
-
-从 [v0.1.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.1.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
+从 [v0.2.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.2.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.2.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
 
 ### 从源码构建
 

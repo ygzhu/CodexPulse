@@ -14,9 +14,7 @@ Hover over the icons beside the model picker to see how much context is left, ho
 
 ### Download for Apple Silicon
 
-The published v0.1.0 requires launching ChatGPT through Codex Pulse each time. Build the current source for the v0.2.0 menu bar and login item shown above.
-
-Download the app ZIP and its `.sha256` file from [v0.1.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.1.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.1.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
+Download the app ZIP and its `.sha256` file from [v0.2.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.2.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.2.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
 ### Build from source
 
