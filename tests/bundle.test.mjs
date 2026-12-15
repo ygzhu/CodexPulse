@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
-import { install } from '../.build/Codex PowerTools.app/Contents/Resources/host/integrate.mjs'
+import { install } from '../.build/Codex Pulse.app/Contents/Resources/host/integrate.mjs'
 
 test('packaged host loads composer resources without requiring a running client', async () => {
   const desktop = new EventEmitter()

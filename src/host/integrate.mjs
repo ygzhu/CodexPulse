@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-const world = 'Codex PowerTools'
+const world = 'Codex Pulse'
 const binding = 'requestMeterSnapshot'
 const threadPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
@@ -27,7 +27,7 @@ export function startReader() {
       respond({error: '无法解析用量统计结果'})
     }
   })
-  const unavailable = {error: '本地统计进程已断开，请重新启动 Codex PowerTools'}
+  const unavailable = {error: '本地统计进程已断开，请重新启动 Codex Pulse'}
   let stopped = false
   function onStop() {
     stopped = true
@@ -126,7 +126,7 @@ export async function install(desktop) {
   }
 
   function report(error) {
-    console.error('Codex PowerTools:', error.message)
+    console.error('Codex Pulse:', error.message)
   }
   desktop.on('Target.targetCreated', event => attach(event).catch(report))
   desktop.on('Target.targetInfoChanged', event => attach(event).catch(report))

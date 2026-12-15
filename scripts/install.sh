@@ -2,10 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-app="Codex PowerTools.app"
+app="Codex Pulse.app"
 destination="$HOME/Applications/$app"
 if [[ -e "$destination" ]]; then
-    echo "Already installed. Quit ChatGPT and move the old PowerTools app aside before installing." >&2
+    echo "Already installed. Quit ChatGPT and move the old Codex Pulse app aside before installing." >&2
     exit 1
 fi
 if [[ ! -x /Applications/ChatGPT.app/Contents/Resources/node || ! -x /Applications/ChatGPT.app/Contents/MacOS/ChatGPT ]]; then

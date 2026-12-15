@@ -10,6 +10,6 @@ for file in src/ui/*.js src/host/*.mjs; do
     node --check "$file"
 done
 ./scripts/build.sh
-export PYTHONPATH=".build/Codex PowerTools.app/Contents/Resources/metrics"
+export PYTHONPATH=".build/Codex Pulse.app/Contents/Resources/metrics"
 /usr/bin/python3 -B -m unittest discover -s tests -v
 node --test tests/bundle.test.mjs

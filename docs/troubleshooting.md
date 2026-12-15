@@ -2,9 +2,9 @@
 
 ### No icons · 没有图标
 
-Finish active tasks and quit ChatGPT with ⌘Q. Open Codex PowerTools, then open a local Codex chat with the model selector visible. Check for a single ring in narrow layouts. An application update can change the toolbar structure.
+Finish active tasks and quit ChatGPT with ⌘Q. Open Codex Pulse, then open a local Codex chat with the model selector visible. Check for a single ring in narrow layouts. An application update can change the toolbar structure.
 
-请等任务完成后按 ⌘Q 退出 ChatGPT，再从 Codex PowerTools 启动。进入有模型选择器的本地 Codex 对话。空间不足时只显示一个圆环。升级后如果入口消失，请附上客户端版本和脱敏后的工具栏截图。
+请等任务完成后按 ⌘Q 退出 ChatGPT，再从 Codex Pulse 启动。进入有模型选择器的本地 Codex 对话。空间不足时只显示一个圆环。升级后如果入口消失，请附上客户端版本和脱敏后的工具栏截图。
 
 ### No data · 没有读数
 

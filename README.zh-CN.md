@@ -1,8 +1,8 @@
-# Codex PowerTools
+# <img src="docs/images/pulse.png" width="40" align="center" alt=""> Codex Pulse
 
 [English](README.md) · [三张卡片总览](docs/images/preview.png) · [工作原理](docs/architecture.md) · [MIT 许可证](LICENSE)
 
-将鼠标停在模型选择器左侧，就能看到当前对话还剩多少上下文、回复生成速度和额度重置时间。Codex PowerTools 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面端中的 Codex。当前界面为简体中文。
+将鼠标停在模型选择器左侧，就能看到当前对话还剩多少上下文、回复生成速度和额度重置时间。Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面端中的 Codex。当前界面为简体中文。
 
 ![鼠标依次悬停在输入框的三个图标上，查看上下文用量、速度与缓存曲线和账号额度](docs/images/hover.gif)
 
@@ -18,12 +18,12 @@
 ./scripts/prepare.sh
 ./scripts/check.sh
 ./scripts/install.sh
-open "$HOME/Applications/Codex PowerTools.app"
+open "$HOME/Applications/Codex Pulse.app"
 ```
 
 准备脚本下载两个 Python 依赖和分词词表。检查脚本构建应用、进行本地临时签名并运行测试。安装脚本把应用放入当前用户的「应用程序」文件夹，已有同名应用时会停止。
 
-如果 ChatGPT 正在运行，请选 **等待退出**。等手头任务结束，再在 ChatGPT 中按 **⌘Q** 完全退出。启动器会重新打开客户端。以后使用增强功能时打开 **Codex PowerTools**，直接启动 ChatGPT 即可使用原版界面。
+如果 ChatGPT 正在运行，请选 **等待退出**。等手头任务结束，再在 ChatGPT 中按 **⌘Q** 完全退出。启动器会重新打开客户端。以后使用增强功能时打开 **Codex Pulse**，直接启动 ChatGPT 即可使用原版界面。
 
 ## 使用
 
@@ -43,11 +43,11 @@ open "$HOME/Applications/Codex PowerTools.app"
 
 启动器通过 Chrome DevTools Protocol 管道连接 ChatGPT。这条管道具备控制客户端的能力，运行前请确认你信任[相关代码](src/host)。工具不开放 TCP 调试端口，不修改官方安装包，也不需要 macOS 辅助功能权限。
 
-读取器在本机处理会话日志中的消息和工具文本，将汇总指标传给输入框组件。PowerTools 不收集遥测数据，不向外部服务上传会话。ChatGPT 自身的联网行为保持不变。详见[安全说明](SECURITY.md)。
+读取器在本机处理会话日志中的消息和工具文本，将汇总指标传给输入框组件。Codex Pulse 不收集遥测数据，不向外部服务上传会话。ChatGPT 自身的联网行为保持不变。详见[安全说明](SECURITY.md)。
 
 ## 更新与卸载
 
-退出 ChatGPT 后，将 `~/Applications/Codex PowerTools.app` 移至废纸篓即可卸载。需要更新时，从新版源码目录重新构建安装。卸载不影响会话记录。
+退出 ChatGPT 后，将 `~/Applications/Codex Pulse.app` 移至废纸篓即可卸载。需要更新时，从新版源码目录重新构建安装。卸载不影响会话记录。
 
 [常见问题](docs/troubleshooting.md) · [参与贡献](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
 

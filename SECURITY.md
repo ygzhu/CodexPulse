@@ -1,6 +1,6 @@
 # Security and privacy
 
-PowerTools is an unofficial desktop enhancement. The launcher starts the installed ChatGPT executable with a private debugging pipe. Access to that pipe is powerful enough to inspect and control the app. Only run source or binaries you trust.
+Codex Pulse is an unofficial desktop enhancement. The launcher starts the installed ChatGPT executable with a private debugging pipe. Access to that pipe is powerful enough to inspect and control the app. Only run source or binaries you trust.
 
 - The host attaches to the main frame of `app://-/index.html` pages. It loads local scripts in an isolated JavaScript world. The DOM is shared with the host application, so card contents can be visible to that page.
 - Requests accept a thread ID or a new-chat quota lookup. The reader opens `~/.codex/state_5.sqlite` in read-only mode and trusts the rollout paths recorded there. Treat local Codex files as sensitive.

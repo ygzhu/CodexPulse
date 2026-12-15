@@ -1,8 +1,8 @@
-# Codex PowerTools
+# <img src="docs/images/pulse.png" width="40" align="center" alt=""> Codex Pulse
 
 [简体中文](README.zh-CN.md) · [All three cards](docs/images/preview.png) · [How it works](docs/architecture.md) · [MIT](LICENSE)
 
-Hover over the icons beside the model picker to see how much context is left, how fast replies arrive, and when your quota resets. Codex PowerTools is an independent macOS launcher for the Codex experience in ChatGPT. The current interface is in Simplified Chinese.
+Hover over the icons beside the model picker to see how much context is left, how fast replies arrive, and when your quota resets. Codex Pulse is an independent macOS launcher for the Codex experience in ChatGPT. The current interface is in Simplified Chinese.
 
 ![Hovering over the composer icons reveals context usage, speed and cache trends, and quota reset times](docs/images/hover.gif)
 
@@ -18,12 +18,12 @@ Get the source via **Code → Download ZIP** or clone this repository. Extract i
 ./scripts/prepare.sh
 ./scripts/check.sh
 ./scripts/install.sh
-open "$HOME/Applications/Codex PowerTools.app"
+open "$HOME/Applications/Codex Pulse.app"
 ```
 
 The first command downloads two Python packages and the tokenizer vocabulary. The second runs checks and builds an ad hoc signed app. Installation targets your own Applications folder and refuses to replace an existing copy.
 
-If ChatGPT is already open, select **等待退出** (wait for quit). Finish any running tasks and press **⌘Q** in ChatGPT. The launcher reopens it with the indicators enabled. For subsequent sessions, open **Codex PowerTools**. Launching ChatGPT directly starts the standard interface.
+If ChatGPT is already open, select **等待退出** (wait for quit). Finish any running tasks and press **⌘Q** in ChatGPT. The launcher reopens it with the indicators enabled. For subsequent sessions, open **Codex Pulse**. Launching ChatGPT directly starts the standard interface.
 
 ## Read the indicators
 
@@ -39,13 +39,13 @@ The context total comes from the local usage record. Category estimates can diff
 
 ## Privacy and trust
 
-PowerTools starts ChatGPT with a Chrome DevTools Protocol pipe. This connection can control the client, so review the [host code](src/host) before running it. PowerTools opens no TCP debugging port, leaves the ChatGPT bundle intact and requires no Accessibility permission.
+Codex Pulse starts ChatGPT with a Chrome DevTools Protocol pipe. This connection can control the client, so review the [host code](src/host) before running it. Codex Pulse opens no TCP debugging port, leaves the ChatGPT bundle intact and requires no Accessibility permission.
 
-The reader processes local conversation logs, including message and tool text, to compute aggregates. It sends those aggregates to the in-app cards. PowerTools has no telemetry or external analytics service. ChatGPT retains its own network behavior. See [security notes](SECURITY.md).
+The reader processes local conversation logs, including message and tool text, to compute aggregates. It sends those aggregates to the in-app cards. Codex Pulse has no telemetry or external analytics service. ChatGPT retains its own network behavior. See [security notes](SECURITY.md).
 
 ## Remove or update
 
-Quit ChatGPT and move `~/Applications/Codex PowerTools.app` to the Trash. To update, build and install again from a fresh source directory. Your conversations stay in place.
+Quit ChatGPT and move `~/Applications/Codex Pulse.app` to the Trash. To update, build and install again from a fresh source directory. Your conversations stay in place.
 
 [Help](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

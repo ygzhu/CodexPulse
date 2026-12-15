@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Codex PowerTools</string>
-  <key>CFBundleIdentifier</key><string>local.codexcontext.powertools</string>
-  <key>CFBundleExecutable</key><string>CodexPowerTools</string>
-  <key>CFBundleIconFile</key><string>PowerTools</string>
+  <key>CFBundleName</key><string>Codex Pulse</string>
+  <key>CFBundleIdentifier</key><string>io.github.ygzhu.codex-pulse</string>
+  <key>CFBundleExecutable</key><string>CodexPulse</string>
+  <key>CFBundleIconFile</key><string>Pulse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
