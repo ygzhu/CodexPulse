@@ -7,10 +7,10 @@ import sqlite3
 import sys
 from collections import Counter, deque
 from contextlib import closing
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from samples import MILLISECONDS_PER_SECOND, cached_input, message_sample, quota_sample, timestamp_ms
 from tokenizer import count_tokens
 
 
@@ -20,10 +20,7 @@ PUBLIC_TOOLS = {
     "list_mcp_resources", "spawn_agent", "shell_command", "shell", "update_plan",
     "js", "run", "send_message", "wait_agent",
 }
-MILLISECONDS_PER_SECOND = 1000
 TREND_SAMPLES = 14
-# Single-chunk messages can report 1 ms for the entire response.
-MIN_SPEED_SAMPLE_MS = 250
 
 
 def matching_records_backwards(log, marker):
@@ -44,37 +41,6 @@ def latest_window_offset(log):
         if record["type"] == "compacted":
             return offset
     return 0
-
-
-def timestamp_ms(record):
-    timestamp = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
-    return round(timestamp.timestamp() * MILLISECONDS_PER_SECOND)
-
-
-def quota_sample(record):
-    if record["type"] != "event_msg" or record["payload"]["type"] != "token_count":
-        return []
-    limits = record["payload"].get("rate_limits")
-    if not limits or limits.get("limit_id") not in (None, "codex"):
-        return []
-    samples = []
-    for key in ("primary", "secondary"):
-        window = limits.get(key)
-        if not window:
-            continue
-        minutes = window.get("window_minutes")
-        used = window.get("used_percent")
-        if type(minutes) is not int or minutes <= 0:
-            continue
-        if type(used) not in (float, int) or not 0 <= used <= 100:
-            continue
-        samples.append({
-            "minutes": minutes,
-            "usedPercent": used,
-            "resetsAt": window.get("resets_at"),
-            "at": timestamp_ms(record),
-        })
-    return samples
 
 
 def latest_local_quotas(database):
@@ -230,10 +196,8 @@ class SessionMetrics:
         self.total_tokens = cumulative.get("total_tokens")
         usage = payload["usage"]
         inputs = usage.get("input_tokens")
-        cached = usage.get("cached_input_tokens")
-        if type(inputs) is not int or inputs <= 0:
-            return
-        if type(cached) is not int or not 0 <= cached <= inputs:
+        cached = cached_input(usage)
+        if cached is None:
             return
         self.hits.append({
             "at": timestamp_ms(record),
@@ -245,30 +209,19 @@ class SessionMetrics:
         self.cache_sample_reused += cached
 
     def record_message(self, payload):
-        tokens = payload.get("content_token_count")
-        started = payload.get("started_at_ms")
-        completed = payload.get("completed_at_ms")
-        if any(type(value) is not int or value < 0 for value in (tokens, started, completed)):
-            return
-        duration = completed - started
-        if duration < MIN_SPEED_SAMPLE_MS:
+        sample = message_sample(payload)
+        if sample is None:
             return
         message_id = payload["item"].get("id")
         if message_id:
             if message_id in self.measured_message_ids:
                 return
             self.measured_message_ids.add(message_id)
-        speed = tokens * MILLISECONDS_PER_SECOND / duration
-        self.message_tokens += tokens
-        self.message_time_ms += duration
-        if self.peak is None or speed > self.peak:
-            self.peak = speed
-        self.speeds.append({
-            "at": completed,
-            "value": speed,
-            "output": tokens,
-            "durationMs": duration,
-        })
+        self.message_tokens += sample["output"]
+        self.message_time_ms += sample["durationMs"]
+        if self.peak is None or sample["value"] > self.peak:
+            self.peak = sample["value"]
+        self.speeds.append(sample)
 
     def summary(self):
         average = None

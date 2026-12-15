@@ -6,21 +6,31 @@
 
 「需要重新启动客户端」表示当前实例没有连接到本启动器。先保存工作再确认重启。「连接失败」可能是模型按钮位置发生变化、统计进程停止或 30 秒内未收到界面响应。如果统计进程停止，请等任务完成后选择「重新启动并启用增强…」。请检查客户端安装位置和版本。仍可直接使用 ChatGPT。若启动失败且客户端未运行，可以选择「打开原版 ChatGPT」。
 
-If login startup needs approval, use **在系统设置中管理登录项…**. If macOS rejects registration, keep the app in your Applications folder and open it manually.
+If login startup needs approval, click the gear and follow the link to System Settings. If macOS rejects registration, keep the app in your Applications folder and open it manually.
 
-登录启动需要批准时，请选择「在系统设置中管理登录项…」。若系统拒绝注册，请将应用放在应用程序文件夹中并手动打开。
+登录启动需要批准时，点击齿轮，按提示在系统设置中批准登录项。若系统拒绝注册，请将应用放在应用程序文件夹中并手动打开。
 
 ### No icons · 没有图标
 
-Finish active tasks and quit ChatGPT with ⌘Q. Open Codex Pulse, then open a local Codex chat with the model selector visible. Check for a single ring in narrow layouts. An application update can change the toolbar structure.
+Check **输入框显示** under the gear. A narrow toolbar shows only the first enabled icon. Turning off the context icon restores the native ring. If needed, finish active tasks, quit ChatGPT with ⌘Q, then launch it through Codex Pulse and open a local Codex conversation. A client update can change the toolbar structure.
 
-请等任务完成后按 ⌘Q 退出 ChatGPT，再从 Codex Pulse 启动。进入有模型选择器的本地 Codex 对话。空间不足时只显示一个圆环。升级后如果入口消失，请附上客户端版本和脱敏后的工具栏截图。
+点击齿轮检查「输入框显示」。工具栏狭窄时只显示第一个启用的图标，关闭上下文图标会恢复原生圆环。如需重启，请等任务完成后按 ⌘Q 退出 ChatGPT，再从 Codex Pulse 启动并打开本地对话。升级后如果入口消失，请附上客户端版本和脱敏后的工具栏截图。
 
-### No data · 没有读数
+### Missing composer data · 输入框没有读数
 
 Wait for a model response to finish. Archived threads, subagents and conversations stored only on remote hosts lack a matching active local main thread. A new chat can show the last local quota snapshot. An expired quota needs a fresh record.
 
 请等模型完成一次回复。归档会话、子任务和仅保存在远端的对话可能没有对应的本地主会话。新聊天可以显示本机最近的额度记录，过期后需等待新记录。
+
+### Dashboard and alerts · 统计卡片与提醒
+
+If you still see the old menu after upgrading, finish active tasks, quit ChatGPT and Codex Pulse, then open Codex Pulse v0.5.0. If totals look low, expand the time range and check the skipped log count. Older logs can lack individual request records. If the cache is damaged, quit Codex Pulse and delete only `~/Library/Caches/io.github.ygzhu.codex-pulse/`, then reopen the panel.
+
+如果升级后仍显示旧菜单，请等任务完成后退出 ChatGPT 和 Codex Pulse，再打开 Codex Pulse v0.5.0。统计偏低时可扩大时段，查看不可用日志数量。部分旧日志缺少逐次请求记录。若缓存损坏，请退出 Codex Pulse，仅删除 `~/Library/Caches/io.github.ygzhu.codex-pulse/`，再启动并打开卡片。
+
+Refreshing reads local logs. Forecasts need enough samples in the same reset cycle. Both forecasts and alerts require a connected conversation with known creator account and user IDs, a record less than 30 minutes old and a future reset. Check the reminder threshold, the separate macOS notification switch and System Settings. A notification already sent for the same owner, quota window and reset cycle will not repeat.
+
+刷新只会重读本机日志。预测需要同一周期内有足够的样本。预测和提醒都要求当前会话已连接，创建者的账号和用户标识齐全，采样距今不足 30 分钟且重置时间尚未到达。请检查提醒阈值、单独的 macOS 通知开关及系统通知权限。同一归属、同种额度在同一重置周期内最多通知一次。
 
 ### Build or launch fails · 构建或启动失败
 

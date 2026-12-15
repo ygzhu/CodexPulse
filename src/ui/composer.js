@@ -1,4 +1,4 @@
-globalThis.installMeter = (controlsCSS, cardsCSS) => {
+globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
   if (globalThis.receiveMeterSnapshot) return
 
   const rootSelector = '[data-codex-composer-root]'
@@ -6,8 +6,14 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
   const marker = '[data-above-composer-conversation-id]'
   const hoverDelay = 200
   const leaveDelay = 220
-  const updateInterval = 4000
+  let preferences = initialPreferences ?? {
+    context: true, session: true, quota: true, theme: 'system', refreshSeconds: 4
+  }
+  let refreshTimer
   const labels = { context: '上下文', session: '会话统计', quota: '账号额度' }
+  function enabledKinds() {
+    return Object.keys(labels).filter(kind => preferences[kind])
+  }
   const mounts = new Map()
   const requests = new Map()
   let lastStatus
@@ -88,7 +94,10 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     const {mount, kind} = active
     const folded = mount.host.hasAttribute('data-folded')
     tabs.hidden = !folded
-    const button = mount.buttons[folded ? 'context' : kind]
+    const button = mount.buttons[folded ? enabledKinds()[0] : kind]
+    for (const control of Object.values(mount.buttons)) {
+      control.setAttribute('aria-expanded', String(control === button))
+    }
     const rect = button.getBoundingClientRect()
     if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) return hide()
     const center = rect.left + rect.width / 2
@@ -133,15 +142,16 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
 
   function show(mount, kind) {
     hide()
-    if (!mount.host.isConnected) return
+    if (!mount.host.isConnected || !preferences[kind]) return
     active = {mount, kind}
-    const folded = mount.host.hasAttribute('data-folded')
-    mount.buttons[folded ? 'context' : kind].setAttribute('aria-expanded', 'true')
-    for (const tab of tabs.children) tab.setAttribute('aria-expanded', String(tab.dataset.kind === kind))
+    for (const tab of tabs.children) {
+      tab.hidden = !preferences[tab.dataset.kind]
+      tab.setAttribute('aria-expanded', String(tab.dataset.kind === kind))
+    }
     panel.toggleAttribute('data-dark', mount.host.hasAttribute('data-dark'))
     panel.hidden = false
     scroll.scrollTop = 0
-    if (performance.now() - mount.receivedAt > updateInterval) mount.data = null
+    if (performance.now() - mount.receivedAt > preferences.refreshSeconds * 1000) mount.data = null
     draw()
     reportStatus()
     refresh(mount)
@@ -180,8 +190,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     }
   }
 
-  function connectionState() {
-    const mount = currentMount()
+  function connectionState(mount) {
     if (document.hidden) return 'waiting'
     if (!mount && mounts.size === 0) {
       for (const root of document.querySelectorAll(rootSelector)) {
@@ -190,7 +199,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
       }
     }
     if (!mount?.thread || !mount.host.isConnected) return 'waiting'
-    if (!mount.buttons.context.offsetWidth) return 'waiting'
+    if (!mount.host.hidden && !mount.host.offsetWidth) return 'waiting'
     if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return 'waiting'
     if (!mount.data) return 'reading'
     if (mount.data.error) return 'unavailable'
@@ -199,7 +208,10 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
 
   function reportStatus() {
     if (!globalThis.reportMeterStatus) return
-    const status = JSON.stringify({state: connectionState(), focused: document.hasFocus()})
+    const mount = currentMount()
+    const state = connectionState(mount)
+    const thread = state === 'connected' ? mount.thread : undefined
+    const status = JSON.stringify({state, focused: document.hasFocus(), thread})
     if (status === lastStatus) return
     lastStatus = status
     globalThis.reportMeterStatus(status)
@@ -284,8 +296,14 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
     const {model, host} = mount
     const slot = mount.slot.getBoundingClientRect()
     const available = model.getBoundingClientRect().left - slot.left
+    const enabled = enabledKinds()
+    const folded = enabled.length > 1 && available < 70
+    host.hidden = !enabled.length
     host.toggleAttribute('data-compact', available < 96)
-    host.toggleAttribute('data-folded', available < 70)
+    host.toggleAttribute('data-folded', folded)
+    for (const [kind, button] of Object.entries(mount.buttons)) {
+      button.hidden = !preferences[kind] || (folded && kind !== enabled[0])
+    }
   }
 
   const resize = new ResizeObserver(() => {
@@ -308,7 +326,8 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
         mounts.delete(model)
       }
     }
-    const dark = getComputedStyle(document.documentElement).colorScheme === 'dark'
+    const dark = preferences.theme === 'dark' ||
+      (preferences.theme === 'system' && getComputedStyle(document.documentElement).colorScheme === 'dark')
     for (const [model, thread] of visible) {
       const mount = mounts.get(model) || createMount(model, thread)
       mounts.set(model, mount)
@@ -321,8 +340,8 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
       if (native !== mount.native) {
         mount.native?.removeAttribute('data-meter-replaced')
         mount.native = native
-        native?.setAttribute('data-meter-replaced', '')
       }
+      native?.toggleAttribute('data-meter-replaced', preferences.context)
       mount.nativePercent = ring?.ariaLabel.match(/([0-9]+)%/)?.[1]
       updateArc(mount)
       layout(mount)
@@ -334,6 +353,32 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
       panel.toggleAttribute('data-dark', dark)
       placePanel()
     }
+  }
+
+  function poll() {
+    if (document.hidden) return
+    if (active) {
+      refresh(active.mount)
+    } else if (document.hasFocus()) {
+      // A newly selected thread can appear before its first log is readable.
+      const current = currentMount()
+      if (current?.thread && current.data?.error) return refresh(current)
+      if (!preferences.context) return
+      // Use the native ring while idle to avoid re-reading large logs across windows.
+      const focused = document.activeElement.closest(rootSelector)
+      for (const mount of mounts.values()) {
+        if (mount.nativePercent == null && focused?.contains(mount.host)) refresh(mount)
+      }
+    }
+  }
+
+  globalThis.setMeterPreferences = next => {
+    preferences = next
+    if (!panel.isConnected) return
+    hide()
+    clearInterval(refreshTimer)
+    refreshTimer = setInterval(poll, preferences.refreshSeconds * 1000)
+    reconcile()
   }
 
   function start() {
@@ -365,19 +410,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS) => {
         schedule()
       }
     })
-    setInterval(() => {
-      if (document.hidden) return
-      if (active) {
-        refresh(active.mount)
-      } else if (document.hasFocus()) {
-        // Use the native ring while idle to avoid re-reading large logs across windows.
-        const focused = document.activeElement.closest(rootSelector)
-        for (const mount of mounts.values()) {
-          if (mount.nativePercent == null && focused?.contains(mount.host)) refresh(mount)
-        }
-      }
-    }, updateInterval)
-    reconcile()
+    globalThis.setMeterPreferences(preferences)
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true})
   else start()

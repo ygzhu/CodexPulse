@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.5.0) · 2026-12-15
+
+- Replaced the menu with a pinnable dashboard for local usage across conversations, with time ranges, token trends and model shares.
+- Added an incremental SQLite cache, quota history and estimates for recent, attributed records.
+- Added optional low-quota highlighting and macOS notifications.
+- Added controls for individual composer icons, appearance and refresh frequency.
+
 ## [0.4.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.4.0) · 2026-12-15
 
 - Added generation time and output tokens to message samples and input and reused tokens to request samples on the session chart.

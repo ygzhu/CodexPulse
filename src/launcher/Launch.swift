@@ -1,28 +1,71 @@
 import AppKit
 import ServiceManagement
+import SwiftUI
+import UserNotifications
+
+struct ClientControls {
+    var status = "客户端未运行"
+    var color = NSColor.secondaryLabelColor
+    var detail: String?
+    var primary: String? = "启动 ChatGPT 并启用增强"
+    var restart: String?
+    var showStandard = false
+    var quit = "退出 Codex Pulse"
+}
 
 @main
 @MainActor
-final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     private let bundleID = "com.openai.codex"
     private let appURL = URL(fileURLWithPath: "/Applications/ChatGPT.app")
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    let menu = NSMenu()
     private let runningApplications: (String) -> [NSRunningApplication]
-    private let status = NSMenuItem()
-    private let detail = NSMenuItem()
-    private let primary = NSMenuItem()
-    private let restart = NSMenuItem()
-    private let standard = NSMenuItem()
-    private let login = NSMenuItem()
-    private let settings = NSMenuItem()
-    private let quit = NSMenuItem()
+    private var panel: PulsePanel?
     private var session: HostSession?
     private var launchFailure: String?
     private var restarting: NSRunningApplication?
     private var restartTimer: Timer?
     private var quitWithClient = false
     private let quitTimeout: TimeInterval = 15
+    private var monitoredThread: String?
+    @Published private(set) var controls = ClientControls()
+    @Published private(set) var loginStatus = SMAppService.Status.notRegistered
+    @Published private(set) var permissionNote: String?
+    @Published var pinned = false {
+        didSet { panel?.setPinned(pinned, anchor: statusItem.button) }
+    }
+    @Published var composer = ComposerSettings() {
+        didSet {
+            guard oldValue != composer else { return }
+            do {
+                UserDefaults.standard.set(try JSONEncoder().encode(composer), forKey: "composer")
+                try session?.sendSettings(composer)
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+            updateAppearance()
+            if oldValue.refreshSeconds != composer.refreshSeconds { configureMonitor() }
+        }
+    }
+    @Published var reminders = ReminderSettings() {
+        didSet {
+            guard oldValue != reminders else { return }
+            do {
+                UserDefaults.standard.set(try JSONEncoder().encode(reminders), forKey: "reminders")
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+            configureMonitor()
+        }
+    }
+    private lazy var monitor = UsageMonitor { [weak self] remaining in
+        let button = self?.statusItem.button
+        if let remaining {
+            button?.contentTintColor = remaining <= 10 ? .systemRed : .systemOrange
+        } else {
+            button?.contentTintColor = nil
+        }
+    }
 
     init(runningApplications: @escaping (String) -> [NSRunningApplication]) {
         self.runningApplications = runningApplications
@@ -44,51 +87,87 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let event = NSAppleEventManager.shared().currentAppleEvent
         let launchReason = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
         let loginLaunch = event?.eventID == kAEOpenApplication && launchReason == keyAELaunchedAsLogInItem
-        configureMenu()
+        let button = statusItem.button
+        button?.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "Codex Pulse")
+        button?.target = self
+        button?.action = #selector(togglePanel)
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             center.addObserver(self, selector: #selector(clientChanged), name: name, object: nil)
         }
         center.addObserver(self, selector: #selector(cancelRestart), name: NSWorkspace.willPowerOffNotification, object: nil)
-        updateLoginItem()
-        updateMenu()
+        do {
+            let defaults = UserDefaults.standard
+            if let data = defaults.data(forKey: "composer") {
+                composer = try JSONDecoder().decode(ComposerSettings.self, from: data)
+            }
+            if let data = defaults.data(forKey: "reminders") {
+                reminders = try JSONDecoder().decode(ReminderSettings.self, from: data)
+            }
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "无法读取偏好设置"
+            alert.runModal()
+        }
+        updateControls()
         if !loginLaunch && clients.isEmpty { startEnhancedClient() }
     }
 
-    private func configureMenu() {
-        menu.autoenablesItems = false
-        menu.delegate = self
-        statusItem.menu = menu
-        statusItem.button?.image = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "Codex Pulse")
-        let title = menu.addItem(withTitle: "Codex Pulse", action: nil, keyEquivalent: "")
-        title.isEnabled = false
-        status.isEnabled = false
-        detail.isEnabled = false
-        menu.addItem(status)
-        menu.addItem(detail)
-        menu.addItem(.separator())
-        func add(_ item: NSMenuItem, title: String, action: Selector) {
-            item.target = self
-            item.title = title
-            item.action = action
-            menu.addItem(item)
+    @objc func togglePanel() {
+        if panel != nil {
+            dismissPanel()
+            return
         }
-        add(primary, title: "启动 ChatGPT 并启用增强", action: #selector(openClient))
-        add(restart, title: "重新启动并启用增强…", action: #selector(requestRestart))
-        add(standard, title: "打开原版 ChatGPT", action: #selector(openChatGPT))
-        menu.addItem(.separator())
-        add(login, title: "登录时启动 Codex Pulse", action: #selector(toggleLogin))
-        add(settings, title: "在系统设置中管理登录项…", action: #selector(openLoginSettings))
-        menu.addItem(.separator())
-        add(quit, title: "退出 Codex Pulse", action: #selector(requestQuit))
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let button = statusItem.button else { return }
         updateLoginItem()
-        updateMenu()
+        updateControls()
+        let content = PulseView(launcher: self, monitor: monitor)
+        let window = PulsePanel(view: content, anchor: button) { [weak self] in self?.dismissPanel() }
+        panel = window
+        updateAppearance()
+        window.makeKeyAndOrderFront(nil)
+        configureMonitor()
     }
 
-    private func updateMenu() {
+    func dismissPanel() {
+        panel?.orderOut(nil)
+        panel = nil
+        pinned = false
+        configureMonitor()
+    }
+
+    private func updateAppearance() {
+        switch composer.theme {
+        case "light": panel?.appearance = NSAppearance(named: .aqua)
+        case "dark": panel?.appearance = NSAppearance(named: .darkAqua)
+        default: panel?.appearance = nil
+        }
+    }
+
+    private func configureMonitor() {
+        monitor.configure(visible: panel != nil, thread: monitoredThread,
+                          refreshSeconds: composer.refreshSeconds, reminders: reminders)
+    }
+
+    func setNotifications(_ enabled: Bool) {
+        permissionNote = nil
+        if !enabled {
+            reminders.notifications = false
+            return
+        }
+        Task {
+            do {
+                let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+                reminders.notifications = allowed
+                if !allowed { permissionNote = "请在系统设置的「通知」中允许 Codex Pulse 发送通知。" }
+            } catch {
+                permissionNote = error.localizedDescription
+            }
+        }
+    }
+
+    private func updateControls() {
+        var next = ClientControls()
         let running = clients
         let connectedClient = running.first { $0.processIdentifier == session?.clientPID }
         let canRestart = running.count == 1 && running.first?.bundleURL == appURL
@@ -96,59 +175,62 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var note: String?
         var color = NSColor.systemOrange
         if restarting != nil {
-            status.title = "正在等待 ChatGPT 退出"
+            next.status = "正在等待 ChatGPT 退出"
             note = "如果已取消退出，请取消本次重启。"
         } else if let failure {
-            status.title = "连接失败"
+            next.status = "连接失败"
             color = .systemRed
             note = failure
         } else if let session {
             switch session.state {
             case .started:
-                status.title = "正在连接"
+                next.status = "正在连接"
             case .waiting:
-                status.title = "等待本地会话"
+                next.status = "等待本地会话"
                 note = "请打开本地对话。若仍无图标，请检查版本兼容性。"
             case .reading:
-                status.title = "正在读取会话数据"
+                next.status = "正在读取会话数据"
             case .connected:
-                status.title = "已连接"
+                next.status = "已连接"
                 color = .systemGreen
             case .unavailable:
-                status.title = "会话数据不可用"
+                next.status = "会话数据不可用"
                 note = "请悬停查看原因，或切换本地对话。"
             case .missingControls, .failed, .disconnected:
-                status.title = "连接失败"
+                next.status = "连接失败"
             }
         } else if running.isEmpty {
-            status.title = "客户端未运行"
+            next.status = "客户端未运行"
             color = .secondaryLabelColor
         } else {
-            status.title = "需要重新启动客户端"
+            next.status = "需要重新启动客户端"
             if !canRestart { note = "请手动退出所有 ChatGPT 实例后再启动。" }
         }
 
         if quitWithClient { note = "ChatGPT 退出后，Codex Pulse 也将退出。" }
-        status.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(paletteColors: [color]))
-        statusItem.button?.toolTip = "Codex Pulse · " + status.title
-        detail.title = note ?? ""
-        detail.isHidden = note == nil
-        primary.title = running.isEmpty ? "启动 ChatGPT 并启用增强" : "显示 ChatGPT"
-        primary.isEnabled = !running.isEmpty || session == nil
-        primary.isHidden = restarting != nil
-        restart.title = restarting == nil ? "重新启动并启用增强…" : "取消重启"
+        next.color = color
+        next.detail = note
+        if !running.isEmpty { next.primary = "显示 ChatGPT" }
+        if restarting != nil || (running.isEmpty && session != nil) { next.primary = nil }
         let needsRestart = session == nil || (failure != nil && connectedClient != nil)
-        restart.isHidden = restarting == nil && !(canRestart && needsRestart)
-        standard.isHidden = failure == nil || session != nil || !running.isEmpty
-        quit.title = quitWithClient ? "取消随 ChatGPT 退出" : "退出 Codex Pulse"
+        if restarting != nil {
+            next.restart = "取消重启"
+        } else if canRestart && needsRestart {
+            next.restart = "重新启动并启用增强…"
+        }
+        next.showStandard = failure != nil && session == nil && running.isEmpty
+        if quitWithClient { next.quit = "取消随 ChatGPT 退出" }
+        controls = next
+        statusItem.button?.toolTip = "Codex Pulse · " + next.status
+        let thread = failure == nil && connectedClient != nil ? session?.thread : nil
+        if monitoredThread != thread {
+            monitoredThread = thread
+            configureMonitor()
+        }
     }
 
-    private func updateLoginItem() {
-        let loginStatus = SMAppService.mainApp.status
-        login.state = loginStatus == .enabled ? .on : .off
-        settings.isHidden = loginStatus != .requiresApproval
-        if loginStatus == .requiresApproval { login.state = .mixed }
+    func updateLoginItem() {
+        loginStatus = SMAppService.mainApp.status
     }
 
     @objc private func clientChanged(_ notification: Notification) {
@@ -162,10 +244,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 finishRestartIfReady()
             }
         }
-        updateMenu()
+        updateControls()
     }
 
-    @objc private func openClient() {
+    func openClient() {
+        if !pinned { dismissPanel() }
         let running = clients
         if running.isEmpty {
             startEnhancedClient()
@@ -184,14 +267,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let host = HostSession()
         session = host
         do {
-            try host.start(onChange: { [weak self] in self?.updateMenu() }, onExit: { [weak self] code in
+            try host.start(settings: composer, onChange: { [weak self] in self?.updateControls() }, onExit: { [weak self] code in
                 self?.hostExited(code)
             })
         } catch {
             session = nil
             launchFailure = "请检查 /Applications/ChatGPT.app 和内置 Node 是否可用。"
         }
-        updateMenu()
+        updateControls()
     }
 
     private func hostExited(_ code: Int32) {
@@ -202,10 +285,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if code != 0 { launchFailure = "连接进程已退出，请检查安装和兼容性。" }
         finishRestartIfReady()
-        updateMenu()
+        updateControls()
     }
 
-    @objc private func requestRestart() {
+    func requestRestart() {
         if restarting != nil {
             cancelRestart()
             return
@@ -224,7 +307,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard client.terminate() else {
             cancelRestart()
             launchFailure = "无法请求退出。请在 ChatGPT 内按 ⌘Q 后再启动。"
-            updateMenu()
+            updateControls()
             return
         }
         // A successful termination request may still be cancelled inside ChatGPT.
@@ -235,7 +318,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         restartTimer = timer
         RunLoop.main.add(timer, forMode: .common)
-        updateMenu()
+        updateControls()
     }
 
     private func finishRestartIfReady() {
@@ -248,10 +331,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         restartTimer?.invalidate()
         restartTimer = nil
         restarting = nil
-        updateMenu()
+        updateControls()
     }
 
-    @objc private func openChatGPT() {
+    func openChatGPT() {
         NSWorkspace.shared.openApplication(at: appURL, configuration: .init()) { _, error in
             if let error {
                 DispatchQueue.main.async {
@@ -261,7 +344,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleLogin() {
+    func toggleLogin() {
         let service = SMAppService.mainApp
         do {
             switch service.status {
@@ -278,14 +361,14 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateLoginItem()
     }
 
-    @objc private func openLoginSettings() {
+    func openLoginSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }
 
-    @objc private func requestQuit() {
+    func requestQuit() {
         if quitWithClient {
             quitWithClient = false
-            updateMenu()
+            updateControls()
             return
         }
         if session == nil {
@@ -305,7 +388,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
         } else {
             quitWithClient = true
-            updateMenu()
+            updateControls()
         }
     }
 

@@ -10,16 +10,26 @@ final class HostSession {
     private struct Event: Decodable {
         let state: State
         let pid: pid_t?
+        let thread: String?
     }
 
     private let process = Process()
+    private let input = Pipe()
+    private(set) var thread: String?
     private(set) var clientPID: pid_t?
     private(set) var state = State.started
     private(set) var failure: String?
     private let startupTimeout: TimeInterval = 30
 
-    func start(onChange: @escaping () -> Void, onExit: @escaping (Int32) -> Void) throws {
+    func sendSettings(_ settings: ComposerSettings) throws {
+        var line = try JSONEncoder().encode(settings)
+        line.append(0x0A)
+        try input.fileHandleForWriting.write(contentsOf: line)
+    }
+
+    func start(settings: ComposerSettings, onChange: @escaping () -> Void, onExit: @escaping (Int32) -> Void) throws {
         let output = Pipe()
+        process.standardInput = input
         process.standardOutput = output
         process.executableURL = URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/node")
         process.arguments = [Bundle.main.resourceURL!.appendingPathComponent("host/start.mjs").path]
@@ -28,6 +38,9 @@ final class HostSession {
                 onExit(process.terminationStatus)
             }
         }
+        // Send the first settings before launch so a write failure cannot orphan a running client.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try sendSettings(settings)
         try process.run()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + startupTimeout) { [weak self] in
@@ -46,6 +59,7 @@ final class HostSession {
                         continue
                     }
                     state = event.state
+                    thread = state == .connected ? event.thread : nil
                     if let pid = event.pid { clientPID = pid }
                     switch state {
                     case .missingControls:

@@ -1,0 +1,202 @@
+"""Exercise the menu history reader with isolated synthetic rollouts."""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import history
+
+
+NOW = datetime(2026, 5, 10, 16, 30)
+
+
+def request(at, response, *, inputs=2000, outputs=300, cached=1500, model="example"):
+    return {
+        "timestamp": at.isoformat(),
+        "type": "token_usage_record",
+        "payload": {
+            "response_id": response, "model": model,
+            "usage": {"input_tokens": inputs, "output_tokens": outputs, "cached_input_tokens": cached},
+        },
+    }
+
+
+def message(identifier, output, duration):
+    return {
+        "type": "event_msg",
+        "payload": {
+            "type": "item_completed", "item": {"type": "AgentMessage", "id": identifier},
+            "started_at_ms": int(NOW.timestamp()) * 1000 - duration,
+            "completed_at_ms": int(NOW.timestamp()) * 1000, "content_token_count": output,
+        },
+    }
+
+
+def quota(at, reset, used):
+    return {
+        "timestamp": at.isoformat(),
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count", "rate_limits": {
+                "primary": {"window_minutes": 300, "resets_at": reset, "used_percent": used},
+            },
+        },
+    }
+
+
+def append(log, *events):
+    with log.open("a") as stream:
+        for event in events:
+            print(json.dumps(event), file=stream)
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.home = Path(scratch.name)
+        self.database = self.home / ".codex/state_5.sqlite"
+        self.database.parent.mkdir()
+        self.log = self.database.parent / "private-path.jsonl"
+        self.other = self.database.parent / "other.jsonl"
+        self.other.touch()
+        with closing(sqlite3.connect(self.database)) as index:
+            index.execute("""CREATE TABLE threads (
+                id, rollout_path, archived, thread_source, creator_account_id, creator_user_id
+            )""")
+            index.executemany("INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?)", [
+                ("private-thread", str(self.log), 0, "user", "private-account", "private-user"),
+                ("archive", str(self.other), 1, "user", "another-account", "another-user"),
+                ("review", str(self.log), 0, "guardian_review", None, None),
+            ])
+            index.commit()
+
+    def snapshot(self, days=1, thread="private-thread"):
+        return history.snapshot(self.home, {"days": days, "thread": thread}, NOW)
+
+    def test_ranges_use_request_time_and_valid_samples_across_user_threads(self):
+        first = request(NOW, "initial")
+        copied = request(NOW, "copied")
+        copied["payload"]["thread_id"] = "elsewhere"
+        completed = message("first", 100, 1000)
+        append(self.log, first, first, copied, completed, completed, message("next", 120, 3000),
+               message("fast", 100, 1), request(NOW - timedelta(days=6), "week"),
+               request(NOW - timedelta(days=29), "month"), request(NOW - timedelta(days=45), "older"))
+        append(self.other, request(NOW, "archived", model="second", inputs=1000, cached=None))
+        current = self.snapshot()
+        self.assertEqual(current["sessions"], 2)
+        self.assertEqual(current["cacheInput"], 2000)
+        self.assertEqual(current["cached"], 1500)
+        self.assertEqual(current["speed"], 55)
+        self.assertEqual(current["buckets"], [{
+            "at": int(NOW.replace(minute=0).timestamp()), "input": 3000, "output": 600, "cached": 1500,
+        }])
+        self.assertEqual(current["models"], [
+            {"name": "example", "tokens": 2300}, {"name": "second", "tokens": 1300},
+        ])
+        self.assertEqual(self.snapshot(7)["input"], 5000)
+        self.assertEqual(self.snapshot(30)["input"], 7000)
+        full = self.snapshot(0)
+        self.assertEqual(full["input"], 9000)
+        self.assertEqual(len(full["buckets"]), 3)
+
+    def test_updates_only_complete_lines_and_discards_unavailable_logs(self):
+        append(self.log, request(NOW, "first"))
+        partial = json.dumps(request(NOW, "second", cached=0))
+        with self.log.open("a") as stream:
+            stream.write(partial)
+        self.assertEqual(self.snapshot()["input"], 2000)
+        with self.log.open("a") as stream:
+            stream.write("\n")
+        updated = self.snapshot()
+        self.assertEqual(updated["input"], 4000)
+        self.assertEqual(self.snapshot(), updated)
+        self.log.write_text("")
+        append(self.log, request(NOW, "replacement", inputs=1024, cached=None))
+        self.assertEqual(self.snapshot()["input"], 1024)
+        self.assertIsNone(self.snapshot()["buckets"][0]["cached"])
+        self.log.unlink()
+        missing = self.snapshot()
+        self.assertEqual(missing["sessions"], 0)
+        self.assertEqual(missing["skipped"], 1)
+        self.assertIsNone(missing["speed"])
+
+    def test_large_lines_and_markers_across_read_boundaries(self):
+        padding = "x" * (2 * history.READ_CHUNK_BYTES)
+        append(self.log, {"type": "response_item", "payload": {"image": padding}})
+        record = json.dumps(request(NOW, "split-record"))
+        split_at = record.index("token_usage_record") + len("token")
+        with self.log.open("a") as stream:
+            stream.write(" " * (history.READ_CHUNK_BYTES - split_at) + record + "\n")
+        self.assertEqual(self.snapshot()["input"], 2000)
+
+    def test_downsampling_retains_quota_recovery_for_forecast(self):
+        reset = int((NOW + timedelta(hours=1)).timestamp())
+        # A short increase in available quota invalidates a linear forecast.
+        append(self.log, quota(NOW - timedelta(minutes=90), reset, 1),
+               quota(NOW - timedelta(minutes=89), reset, 0))
+        for minute in range(2, 90):
+            append(self.log, quota(NOW - timedelta(minutes=90 - minute), reset, minute))
+        points = self.snapshot()["quotas"][0]["samples"]
+        self.assertTrue(any(before["remaining"] < after["remaining"]
+                            for before, after in zip(points, points[1:])))
+
+    def test_recovery_between_samples_in_the_same_second_blocks_forecast(self):
+        reset = int((NOW + timedelta(hours=1)).timestamp())
+        middle = NOW - timedelta(minutes=10)
+        append(self.log, quota(NOW - timedelta(minutes=20), reset, 10),
+               quota(middle, reset, 35), quota(middle + timedelta(milliseconds=500), reset, 25),
+               quota(NOW, reset, 40))
+        points = self.snapshot()["quotas"][0]["samples"]
+        self.assertEqual([point["remaining"] for point in points], [90, 65, 75, 60])
+
+    def test_quota_uses_one_source_and_current_reset_independent_of_period(self):
+        reset = int((NOW + timedelta(hours=1)).timestamp())
+        append(self.other, quota(NOW, reset, 95))
+        append(self.log, quota(NOW - timedelta(hours=5), reset - 300 * 60, 100))
+        for minutes in range(90, 0, -1):
+            append(self.log, quota(NOW - timedelta(minutes=minutes), reset, 90 - minutes))
+        current = self.snapshot()
+        self.assertEqual(current["source"], "current")
+        self.assertTrue(current["account"])
+        self.assertEqual(self.snapshot(0)["quotas"], current["quotas"])
+        points = current["quotas"][0]["samples"]
+        self.assertLessEqual(len(points), 60)
+        self.assertEqual(points[0]["remaining"], 100)
+        self.assertEqual(points[-1]["remaining"], 11)
+        local = self.snapshot(thread=None)
+        self.assertEqual(local["source"], "local")
+        self.assertIsNone(local["account"])
+        self.assertEqual(local["quotas"][0]["remaining"], 5)
+        with closing(sqlite3.connect(self.database)) as index:
+            index.execute("UPDATE threads SET creator_user_id = NULL")
+            index.commit()
+        self.assertIsNone(self.snapshot()["account"])
+        self.assertEqual(self.snapshot()["source"], "local")
+
+    def test_cli_omits_sensitive_fields_and_removes_deleted_threads(self):
+        now = datetime.now()
+        append(self.log, request(now, "private-response"), quota(now, None, 25), {
+            "type": "response_item", "payload": {"text": "private-message"},
+        })
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", history.__file__], input='{"days":1}\n',
+            text=True, capture_output=True, check=True, env={**os.environ, "HOME": str(self.home)},
+        )
+        self.assertEqual(json.loads(result.stdout)["input"], 2000)
+        self.assertNotIn("private-", result.stdout)
+        cache = self.home / "Library/Caches/io.github.ygzhu.codex-pulse/history.sqlite"
+        self.assertNotIn(b"private-", cache.read_bytes())
+        with closing(sqlite3.connect(self.database)) as index:
+            index.execute("DELETE FROM threads WHERE id='private-thread'")
+            index.commit()
+        after = self.snapshot()
+        self.assertEqual(after["input"], 0)
+        self.assertEqual(after["source"], "none")

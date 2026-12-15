@@ -1,0 +1,55 @@
+import Foundation
+
+struct UsageBucket: Decodable, Sendable {
+    let at: Int
+    let input: Int
+    let output: Int
+    let cached: Int?
+}
+
+struct UsageModel: Decodable, Sendable {
+    let name: String
+    let tokens: Int
+}
+
+struct QuotaPoint: Decodable, Sendable {
+    let atMs: Int
+    var at: Int { atMs / 1_000 }
+    let remaining: Double
+}
+
+struct QuotaWindow: Decodable, Sendable {
+    let minutes: Int
+    let at: Int
+    let resetsAt: Int?
+    let remaining: Double
+    let samples: [QuotaPoint]
+
+    var title: String {
+        if minutes == 7 * 24 * 60 { return "每周" }
+        if minutes.isMultiple(of: 60) { return "\(minutes / 60) 小时" }
+        return "\(minutes) 分钟"
+    }
+
+    func isStale(at now: Date) -> Bool {
+        guard let resetsAt else { return true }
+        let timestamp = Int(now.timeIntervalSince1970)
+        let freshnessLimit = 30 * 60
+        return at > timestamp || timestamp - at >= freshnessLimit || resetsAt <= timestamp
+    }
+}
+
+struct UsageSnapshot: Decodable, Sendable {
+    let buckets: [UsageBucket]
+    let models: [UsageModel]
+    let sessions: Int
+    let input: Int
+    let output: Int
+    let cacheInput: Int
+    let cached: Int
+    let speed: Double?
+    let quotas: [QuotaWindow]
+    let source: String
+    let account: String?
+    let skipped: Int
+}

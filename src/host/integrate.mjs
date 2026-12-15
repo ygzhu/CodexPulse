@@ -61,27 +61,57 @@ function isDesktopPage(url) {
   return url.split(/[?#]/, 1)[0] === 'app://-/index.html'
 }
 
-export async function install(desktop) {
+export async function install(desktop, preferencesInput) {
   const cards = readResource('cards.js')
   const composer = readResource('composer.js')
   const styles = [readResource('composer.css'), readResource('cards.css')]
   const pages = new Map()
   let activeSession
+  let preferences
+  const settings = preferencesInput && createInterface({input: preferencesInput})
+  settings?.on('line', line => {
+    try {
+      preferences = JSON.parse(line)
+    } catch {
+      console.error('无法解析输入框设置。')
+      return
+    }
+    for (const [session, page] of pages) {
+      if (!page.context) continue
+      const executionContextId = page.context
+      desktop.send('Runtime.callFunctionOn', {
+        executionContextId,
+        functionDeclaration: 'function (preferences) { globalThis.setMeterPreferences(preferences) }',
+        arguments: [{value: preferences}]
+      }, session).then(result => {
+        if (result.exceptionDetails) throw new Error('无法应用输入框设置。')
+      }).catch(error => {
+        if (pages.get(session)?.context === executionContextId) reportFailure(error, session)
+      })
+    }
+  })
   const reader = startReader(() => desktop.emit('state', 'failed'))
   const targets = new Set()
   desktop.once('disconnect', () => {
+    settings?.close()
+    preferencesInput?.destroy()
     activeSession = undefined
     targets.clear()
     pages.clear()
     reader.close()
   })
 
-  function reportUIState(state) {
+  function reportUIState(state, thread) {
     // A stopped reader cannot serve another conversation in this process.
-    if (!reader.stopped) desktop.emit('state', state)
+    if (reader.stopped) return
+    if (state === 'connected' && typeof thread === 'string' && threadPattern.test(thread)) {
+      desktop.emit('state', state, thread)
+    } else {
+      desktop.emit('state', state)
+    }
   }
 
-  function reportPageState(session, {state, focused}) {
+  function reportPageState(session, {state, focused, thread}) {
     if (!pageStates.has(state)) return
     if (focused) activeSession = session
     if (!activeSession) {
@@ -89,7 +119,7 @@ export async function install(desktop) {
       return
     }
     if (session !== activeSession) return
-    reportUIState(state)
+    reportUIState(state, thread)
   }
 
   function detach(session) {
@@ -116,7 +146,6 @@ export async function install(desktop) {
       frameId: frame.id, worldName: world
     }, session)
     if (pages.get(session) !== page || page.loader !== frame.loaderId) return
-    page.context = executionContextId
     for (const name of [binding, statusBinding]) {
       await desktop.send('Runtime.addBinding', {name, executionContextId}, session)
     }
@@ -126,10 +155,13 @@ export async function install(desktop) {
       }, session)
       if (evaluation.exceptionDetails) throw new Error(evaluation.exceptionDetails.exception.description)
     }
+    if (pages.get(session) !== page || page.loader !== frame.loaderId) return
+    // Only live contexts can receive subsequent preferences. Use the latest settings at mount.
+    page.context = executionContextId
     const result = await desktop.send('Runtime.callFunctionOn', {
       executionContextId,
-      functionDeclaration: 'function (controls, cards) { globalThis.installMeter(controls, cards) }',
-      arguments: styles.map(value => ({value}))
+      functionDeclaration: 'function (controls, cards, preferences) { globalThis.installMeter(controls, cards, preferences) }',
+      arguments: [...styles, preferences].map(value => ({value}))
     }, session)
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception.description)
   }

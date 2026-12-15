@@ -13,3 +13,6 @@ done
 export PYTHONPATH=".build/Codex Pulse.app/Contents/Resources/metrics"
 /usr/bin/python3 -B -m unittest discover -s tests -v
 node --test tests/*.test.mjs
+swiftc -parse-as-library src/launcher/UsageSnapshot.swift src/launcher/UsageMonitor.swift \
+    tests/QuotaAlerts.swift -o .build/QuotaAlerts
+.build/QuotaAlerts

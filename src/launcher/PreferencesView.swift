@@ -1,0 +1,86 @@
+import SwiftUI
+import ServiceManagement
+
+struct PreferencesView: View {
+    @ObservedObject var launcher: Launcher
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            group("通用") {
+                option("登录时启动 Codex Pulse", isOn: Binding(
+                    get: { launcher.loginStatus == .enabled || launcher.loginStatus == .requiresApproval },
+                    set: { _ in launcher.toggleLogin() }
+                ))
+                if launcher.loginStatus == .requiresApproval {
+                    Button("在系统设置中批准登录项…", action: launcher.openLoginSettings)
+                }
+                setting("数据刷新间隔") {
+                    Picker("数据刷新间隔", selection: $launcher.composer.refreshSeconds) {
+                        ForEach([4, 15, 30, 60], id: \.self) { seconds in Text("\(seconds) 秒").tag(seconds) }
+                    }.labelsHidden().frame(width: 104)
+                }
+                setting("外观") {
+                    Picker("外观", selection: $launcher.composer.theme) {
+                        Text("跟随系统").tag("system")
+                        Text("浅色").tag("light")
+                        Text("深色").tag("dark")
+                    }.labelsHidden().frame(width: 104)
+                }
+            }
+            group("输入框显示") {
+                option("上下文圆环", isOn: $launcher.composer.context)
+                option("速度仪表盘", isOn: $launcher.composer.session)
+                option("账号额度", isOn: $launcher.composer.quota)
+            }
+            group("额度提醒") {
+                option("低额度时突出显示菜单栏图标", isOn: $launcher.reminders.enabled)
+                if launcher.reminders.enabled {
+                    setting("剩余额度阈值") {
+                        Picker("剩余额度阈值", selection: $launcher.reminders.threshold) {
+                            ForEach([5, 10, 15, 20, 25, 30, 40, 50], id: \.self) { percent in Text("\(percent)%").tag(percent) }
+                        }.labelsHidden().frame(width: 104)
+                    }
+                    option("发送 macOS 通知", isOn: Binding(
+                        get: { launcher.reminders.notifications },
+                        set: launcher.setNotifications
+                    ))
+                    if let note = launcher.permissionNote { Text(note).font(.caption).foregroundStyle(.orange) }
+                }
+                Text("仅使用当前会话 30 分钟内、归属明确且未重置的额度记录。每个额度周期最多通知一次。")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+                Text("Codex Pulse  v" + version).foregroundStyle(.secondary)
+                Spacer()
+                Link("GitHub 仓库 ↗", destination: URL(string: "https://github.com/ygzhu/CodexPulse")!)
+            }.font(.callout)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .padding(16)
+    }
+
+    private func setting<Content: View>(_ title: String, @ViewBuilder control: () -> Content) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            control()
+        }
+    }
+
+    private func option(_ label: String, isOn: Binding<Bool>) -> some View {
+        setting(label) { Toggle(label, isOn: isOn).labelsHidden() }
+    }
+
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.headline)
+            VStack(alignment: .leading, spacing: 11, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}

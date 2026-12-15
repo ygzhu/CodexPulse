@@ -6,10 +6,11 @@ process.stdout.on('error', error => {
   if (error.code !== 'EPIPE') console.error(error.message)
 })
 
-function reportState(state) {
+function reportState(state, thread) {
   if (process.stdout.destroyed) return
   const message = {state}
   if (state === 'started') message.pid = desktop.app.pid
+  if (state === 'connected') message.thread = thread
   process.stdout.write(JSON.stringify(message) + '\n')
 }
 
@@ -28,5 +29,5 @@ desktop.once('disconnect', () => {
 })
 if (desktop.app.pid) {
   reportState('started')
-  await install(desktop).catch(failed)
+  await install(desktop, process.stdin).catch(failed)
 }
