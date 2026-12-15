@@ -12,7 +12,7 @@
     box-sizing: border-box;
     width: 314px;
     height: 52px;
-    padding: 0 12px;
+    padding: 0 8px;
     display: flex;
     align-items: center;
     justify-content: end;
@@ -24,9 +24,9 @@
   }
   [data-codex-meter-panel] { translate: 0 -13px }
   .add { margin-right: auto }
-  button { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 14px 0 0; font: inherit; color: inherit }
-  button span { color: #898e98 }
-  .send { background: #18191b; border-radius: 50%; padding: 5px; margin-left: 12px }
+  button { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 8px 0 0; white-space: nowrap; font: inherit; color: inherit }
+  .effort { color: #898e98 }
+  .send { background: #18191b; border-radius: 50%; padding: 5px; margin-left: 8px }
   svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; fill: none }
 </style>
 <main data-codex-composer-root>
@@ -35,7 +35,7 @@
     <svg class="add" viewBox="0 0 20 20"><path d="M10 3v14 M3 10h14"/></svg>
     <button data-composer-navigation-target="reasoning">
       <svg viewBox="0 0 20 20"><path stroke="none" fill="currentColor" d="M11 1 3 12h6l-1 7 9-12h-7Z"/></svg>
-      GPT-5.4 <span>高</span>
+      <span id="model">GPT-6.3 Astra</span> <span class="effort">高</span>
     </button>
     <svg viewBox="0 0 20 20"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 10a6 6 0 0 0 12 0 M10 16v2"/></svg>
     <svg class="send" viewBox="0 0 20 20"><path stroke="white" d="M10 17V3 M4 9l6-6 6 6"/></svg>

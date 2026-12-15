@@ -13,7 +13,7 @@ const speeds = trend([62, 69, 60, 34, 42, 79, 91, 65, 27, 44, 66, 70, 85, 73])
 const hits = trend([94, 96, 95, 96, 96, 93, 94, 48, 90, 93, 94, 96, 95, 96])
 const snapshot = {
   selected: 'sample',
-  model: 'gpt-5.4',
+  model: document.getElementById('model').textContent,
   used: 160000,
   limit: 258400,
   input: 159000,
