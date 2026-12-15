@@ -55,7 +55,7 @@ The reader processes local conversation logs, including message and tool text, t
 
 Quit ChatGPT and move `~/Applications/Codex Pulse.app` to the Trash. To update, build and install again from a fresh source directory. Your conversations stay in place.
 
-[Help](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Help](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) · [v0.2.0 roadmap (中文)](TODO.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Credits
 
