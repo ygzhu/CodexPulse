@@ -57,7 +57,7 @@ open "$HOME/Applications/Codex Pulse.app"
 
 退出 ChatGPT 后，将 `~/Applications/Codex Pulse.app` 移至废纸篓即可卸载。需要更新时，从新版源码目录重新构建安装。卸载不影响会话记录。
 
-[常见问题](docs/troubleshooting.md) · [参与贡献](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [v0.2.0 待办](TODO.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
+[常见问题](docs/troubleshooting.md) · [参与贡献](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [第三方许可](THIRD_PARTY_NOTICES.md)
 
 ## 致谢
 
