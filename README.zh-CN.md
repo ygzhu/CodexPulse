@@ -1,12 +1,12 @@
 # Codex PowerTools
 
-[English](README.md) · [9 秒悬停演示](docs/images/hover.gif) · [工作原理](docs/architecture.md) · [MIT 许可证](LICENSE)
+[English](README.md) · [三张卡片总览](docs/images/preview.png) · [工作原理](docs/architecture.md) · [MIT 许可证](LICENSE)
 
 将鼠标停在模型选择器左侧，就能看到当前对话还剩多少上下文、回复生成速度和额度重置时间。Codex PowerTools 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面端中的 Codex。当前界面为简体中文。
 
-![上下文详情、会话速度与缓存趋势、账号额度三个悬停状态](docs/images/preview.png)
+![鼠标依次悬停在输入框的三个图标上，查看上下文用量、速度与缓存曲线和账号额度](docs/images/hover.gif)
 
-*上图并排展示了三个悬停状态，使用模拟数据。实际操作时一次只展开一张卡片。*
+*这段 9 秒演示使用模拟数据。[查看原尺寸动图](docs/images/hover.gif)*
 
 ## 安装与启动
 

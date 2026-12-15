@@ -1,12 +1,12 @@
 # Codex PowerTools
 
-[简体中文](README.zh-CN.md) · [9-second demo](docs/images/hover.gif) · [How it works](docs/architecture.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md) · [All three cards](docs/images/preview.png) · [How it works](docs/architecture.md) · [MIT](LICENSE)
 
 Hover over the icons beside the model picker to see how much context is left, how fast replies arrive, and when your quota resets. Codex PowerTools is an independent macOS launcher for the Codex experience in ChatGPT. The current interface is in Simplified Chinese.
 
-![Three hover states showing the context breakdown, generation speed with cache reuse, and quota reset windows](docs/images/preview.png)
+![Hovering over the composer icons reveals context usage, speed and cache trends, and quota reset times](docs/images/hover.gif)
 
-*The preview shows three separate hover states with synthetic data. Only one card opens at a time.*
+*This 9-second demo uses synthetic data. [View full size](docs/images/hover.gif).*
 
 ## Try it
 
