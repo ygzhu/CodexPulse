@@ -1,10 +1,20 @@
 # From the composer to a local measurement
 
+Codex Pulse v0.6.0 packages the [Rust core](../src/metrics/Cargo.toml) at `Contents/Resources/bin/pulse-core`. Its `reader` and `history` commands exchange one JSON object per line over standard input and output.
+
 1. The [Swift launcher](../src/launcher/Launch.swift) owns a menu bar item and a [pinnable panel](../src/launcher/PulsePanel.swift). A login launch starts only the menu bar app. A manual launch starts the bundled Node executable if ChatGPT is closed. Restart waits for the confirmed client to terminate and its host to exit. Cancellation, a different client launch or a 15-second timeout clears the request.
 2. The [host](../src/host) starts ChatGPT with a debugging pipe, discovers desktop pages and installs the UI in an isolated script environment. Navigation creates a new environment. The launcher sends display settings to the host over standard input. The host reports the child PID at startup and connection states thereafter. Only a connected session supplies the active conversation UUID to the launcher for quota selection.
 3. The [composer](../src/ui/composer.js) locates the model control and tracks its conversation marker even if all three custom icons are hidden. Enabling the context icon replaces the native ring. Narrow toolbars group enabled cards under their first icon. A document-level popover lets the card extend beyond the toolbar.
-4. On the first focused mount for a local conversation and on hover, the host asks the [reader](../src/metrics/reader.py) for a snapshot. A request number associates each reply with its original composer. Removing a composer discards its pending reply. Open cards refresh every 4 seconds by default. Idle windows prefer the native percentage.
-5. The reader looks up the exact unarchived local user thread in SQLite. It consumes complete JSONL records and retains the offset for the last file. It rebuilds the current window from replacement history after compaction, while retaining session totals.
+4. The host keeps one [`pulse-core reader`](../src/metrics/src/reader.rs) process running. It requests a summary when a local conversation first gains focus. A request number associates each reply with its original composer. Removing a composer discards its pending reply. Open cards refresh every 4 seconds by default. Idle windows prefer the native percentage.
+5. The reader looks up the exact unarchived local user thread in SQLite. It consumes complete JSONL records and retains the offset for the last file. Compaction resets the active window and preserves session totals.
+
+## On-demand context details
+
+The ring percentage, session statistics and quota readings come from the logs. Opening the context card requests `details: true`. If a summary request is still in flight, the card can display its recorded total and then request the breakdown while the card remains open.
+
+The reader tracks a separate offset for category counts. It uses the `o200k_base` vocabulary embedded by `tiktoken-rs` to count new text only through the request associated with the latest measurement. Tool results arriving after that request count toward a later measurement. After compaction the next breakdown starts with the replacement history.
+
+After 60 seconds without a detail request, the reader releases the tokenizer and keeps the active window's counts. On macOS it then asks the allocator to return unused pages to the system via `malloc_zone_pressure_relief`. It loads the tokenizer again when new text needs counting.
 
 ## Connection lifetime
 
@@ -12,7 +22,7 @@ On macOS 15.5, isolated launches of ChatGPT 26.1209.41427 and 26.1212.21740 kept
 
 ## Dashboard history and reminders
 
-The [monitor](../src/launcher/UsageMonitor.swift) starts a short-lived [history reader](../src/metrics/history.py) for each refresh. The panel and composer share a 4, 15, 30 or 60 second interval. Closing the panel stops history polling unless reminders are enabled and a current thread is connected. Background polling then uses the longer of the selected interval and 30 seconds.
+The [monitor](../src/launcher/UsageMonitor.swift) runs [`pulse-core history`](../src/metrics/src/history.rs) for each refresh. This command reads a single query, writes the aggregate result and exits. It uses the same local SQLite cache as v0.5.0. The panel and composer share a 4, 15, 30 or 60 second interval. Closing the panel stops history polling unless reminders are enabled and a current thread is connected. Background polling then uses the longer of the selected interval and 30 seconds.
 
 - **Scope** · The reader queries all local `thread_source = 'user'` threads in the current macOS user's index across accounts, including archived threads. It skips unavailable logs and excludes records explicitly assigned to a different thread. The panel reports unavailable log counts.
 - **Storage** · A separate SQLite [cache](../SECURITY.md) keeps file positions and measurements. Unchanged files skip parsing. Appends resume at the last complete line. Replacements, truncations and changes to the saved boundary trigger reindexing. Removed logs drop out of the cache on refresh.

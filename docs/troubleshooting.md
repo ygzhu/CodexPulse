@@ -22,11 +22,15 @@ Wait for a model response to finish. Archived threads, subagents and conversatio
 
 请等模型完成一次回复。归档会话、子任务和仅保存在远端的对话可能没有对应的本地主会话。新聊天可以显示本机最近的额度记录，过期后需等待新记录。
 
+**正在估算分类用量…** means the context card already has the recorded total and is waiting for a local breakdown. Keep the pointer over the card to see the estimates. The reader releases its tokenizer after 60 seconds without detail requests and reloads it when needed.
+
+「正在估算分类用量…」表示卡片已拿到实测总量，正在等待本机分类结果。将鼠标停在卡片上即可查看明细。连续 60 秒没有明细请求时，读取器会释放分词器，随后按需重新加载。
+
 ### Dashboard and alerts · 统计卡片与提醒
 
-If you still see the old menu after upgrading, finish active tasks, quit ChatGPT and Codex Pulse, then open Codex Pulse v0.5.0. If totals look low, expand the time range and check the skipped log count. Older logs can lack individual request records. If the cache is damaged, quit Codex Pulse and delete only `~/Library/Caches/io.github.ygzhu.codex-pulse/`, then reopen the panel.
+If you still see the old menu after upgrading, finish active tasks, quit ChatGPT and Codex Pulse, then open the newly installed Codex Pulse. If totals look low, expand the time range and check the skipped log count. Older logs can lack individual request records. If the cache is damaged, quit Codex Pulse and delete only `~/Library/Caches/io.github.ygzhu.codex-pulse/`, then reopen the panel.
 
-如果升级后仍显示旧菜单，请等任务完成后退出 ChatGPT 和 Codex Pulse，再打开 Codex Pulse v0.5.0。统计偏低时可扩大时段，查看不可用日志数量。部分旧日志缺少逐次请求记录。若缓存损坏，请退出 Codex Pulse，仅删除 `~/Library/Caches/io.github.ygzhu.codex-pulse/`，再启动并打开卡片。
+如果升级后仍显示旧菜单，请等任务完成后退出 ChatGPT 和 Codex Pulse，再打开新安装的 Codex Pulse。统计偏低时可扩大时段，查看不可用日志数量。部分旧日志缺少逐次请求记录。若缓存损坏，请退出 Codex Pulse，仅删除 `~/Library/Caches/io.github.ygzhu.codex-pulse/`，再启动并打开卡片。
 
 Refreshing reads local logs. Forecasts need enough samples in the same reset cycle. Both forecasts and alerts require a connected conversation with known creator account and user IDs, a record less than 30 minutes old and a future reset. Check the reminder threshold, the separate macOS notification switch and System Settings. A notification already sent for the same owner, quota window and reset cycle will not repeat.
 
@@ -34,6 +38,10 @@ Refreshing reads local logs. Forecasts need enough samples in the same reset cyc
 
 ### Build or launch fails · 构建或启动失败
 
-Run `xcode-select -p` to check the developer tools installation. If missing, install Command Line Tools with `xcode-select --install`. Check that `/Applications/ChatGPT.app/Contents/Resources/node` exists. Re-run `./scripts/prepare.sh` if a wheel or the vocabulary is missing. Build locally if macOS cannot verify a downloaded app.
+Check that `/Applications/ChatGPT.app/Contents/Resources/node` exists. Check that the app contains `Contents/Resources/bin/pulse-core`. Build locally if macOS cannot verify a downloaded app.
 
-运行 `xcode-select -p` 检查命令行开发工具。缺少时可运行 `xcode-select --install`。检查 ChatGPT 是否安装在「应用程序」中且自带 Node。分词组件或词表缺失时重新运行 `./scripts/prepare.sh`。若 macOS 无法验证下载的应用，请从源码构建。
+检查 `/Applications/ChatGPT.app/Contents/Resources/node` 是否存在。检查应用包内是否有 `Contents/Resources/bin/pulse-core`。若 macOS 无法验证下载的应用，请从源码构建。
+
+To build v0.6.0 from source, check the developer tools and run `rustc --version` and `cargo --version` to confirm that stable Rust is on your PATH. Fetch the locked dependencies with `./scripts/prepare.sh` and rebuild with `./scripts/check.sh`. The resulting app includes `Contents/Resources/bin/pulse-core` and its vocabulary. Python and the developer tools are no longer runtime dependencies.
+
+从源码构建 v0.6.0 时，请检查命令行工具，并运行 `rustc --version` 和 `cargo --version` 确认 PATH 中可找到 Rust 稳定版。运行 `./scripts/prepare.sh` 下载锁定版本的依赖，再运行 `./scripts/check.sh` 重新构建。生成的应用内置 `Contents/Resources/bin/pulse-core` 和词表，运行时无需 Python 或开发工具。

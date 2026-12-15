@@ -142,12 +142,11 @@ struct PulseView: View {
             if let error = monitor.error {
                 VStack(spacing: 10) {
                     Text(error).foregroundStyle(.secondary)
-                    Button("重新读取", action: monitor.refresh)
+                    Button("重新读取", action: monitor.retry)
                 }.padding()
-            }
-            if let snapshot = monitor.snapshot {
+            } else if let snapshot = monitor.snapshot {
                 UsageView(snapshot: snapshot, days: $monitor.days, refresh: monitor.refresh)
-            } else if monitor.loading {
+            } else {
                 ProgressView("正在读取本机用量…").controlSize(.small).padding(.vertical, 60)
             }
         }

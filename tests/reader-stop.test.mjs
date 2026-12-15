@@ -30,7 +30,7 @@ test('a stopped statistics worker requires a restart, even after focus changes',
     assert.deepEqual(states, ['unavailable'])
 
     // Only the reader launched by this isolated test process may be stopped.
-    const output = execFileSync('/usr/bin/pgrep', ['-P', String(process.pid), '-f', '/metrics/reader.py$'])
+    const output = execFileSync('/usr/bin/pgrep', ['-P', String(process.pid), '-f', '/bin/pulse-core reader$'])
     const readerPID = Number(output.toString().trim())
     assert.ok(Number.isSafeInteger(readerPID) && readerPID > 1)
     const failure = once(desktop, 'state', {signal: AbortSignal.timeout(5000)})

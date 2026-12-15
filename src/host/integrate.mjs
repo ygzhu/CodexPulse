@@ -14,8 +14,8 @@ function readResource(name) {
 }
 
 export function startReader(onUnavailable) {
-  const script = fileURLToPath(new URL('../metrics/reader.py', import.meta.url))
-  const reader = spawn('/usr/bin/python3', ['-I', '-B', script], {
+  const executable = fileURLToPath(new URL('../bin/pulse-core', import.meta.url))
+  const reader = spawn(executable, ['reader'], {
     stdio: ['pipe', 'pipe', 'inherit']
   })
   const pending = []
@@ -44,11 +44,11 @@ export function startReader(onUnavailable) {
     get stopped() {
       return stopped
     },
-    read(thread) {
+    read(thread, {details = false} = {}) {
       if (stopped) return Promise.resolve(unavailable)
       return new Promise(resolve => {
         pending.push(resolve)
-        reader.stdin.write(JSON.stringify({metrics: true, thread}) + '\n')
+        reader.stdin.write(JSON.stringify({metrics: true, thread, details}) + '\n')
       })
     },
     close() {
@@ -189,10 +189,12 @@ export async function install(desktop, preferencesInput) {
     }
     if (name !== binding) return
     const loader = page.loader
-    const {thread, request} = JSON.parse(payload)
+    const {thread, request, details} = JSON.parse(payload)
     if (!Number.isSafeInteger(request)) return
     const valid = thread === null || (typeof thread === 'string' && threadPattern.test(thread))
-    const data = valid ? await reader.read(thread) : {error: '当前会话没有可用的本地用量记录。'}
+    const data = valid
+      ? await reader.read(thread, {details: thread !== null && details === true})
+      : {error: '当前会话没有可用的本地用量记录。'}
     if (pages.get(session) !== page || page.loader !== loader) return
     const result = await desktop.send('Runtime.callFunctionOn', {
       executionContextId,

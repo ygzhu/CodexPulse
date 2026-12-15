@@ -10,15 +10,19 @@ Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面�
 
 ## 安装与启动
 
-需要 Apple Silicon、macOS 14 或更高版本、Xcode 命令行工具，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。在 macOS 15.5 上使用 ChatGPT 26.1209.41427 和 26.1212.21740 的独立配置测试了启动与连接。桌面端升级可能改变界面结构和本地日志格式。
+需要 Apple Silicon、macOS 14 或更高版本，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。桌面端升级可能改变界面结构和本地日志格式。
+
+**v0.6.0** 使用内置的 Rust 程序读取会话与历史用量，运行时无需 Python 或 Xcode 命令行工具。
 
 ### 下载已发布的 Apple Silicon 版本
 
-从 [v0.5.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.5.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.5.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
+已在 macOS 15.5 上使用 ChatGPT 26.1212.21740 的独立配置测试启动与连接。
+
+从 [v0.6.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.6.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.6.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
 
 ### 从源码构建
 
-在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
+构建 **v0.6.0** 源码版需要 Xcode 命令行工具和 Rust 稳定版（`rustc`、`cargo`）。检查脚本可使用 PATH 中的 Node.js 20 或更高版本，也可以使用 ChatGPT 自带的 Node。在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
 
 ```sh
 ./scripts/prepare.sh
@@ -27,7 +31,7 @@ Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面�
 open "$HOME/Applications/Codex Pulse.app"
 ```
 
-准备脚本下载两个 Python 依赖和分词词表。检查脚本构建应用、进行本地临时签名并运行测试。安装脚本把应用放入当前用户的「应用程序」文件夹，已有同名应用时会停止。
+准备脚本按 [Cargo.lock](src/metrics/Cargo.lock) 锁定的版本下载 Rust 依赖。检查脚本构建应用、进行本地临时签名并运行测试，其中模拟数据测试使用命令行工具提供的 `/usr/bin/python3`。安装脚本把应用放入当前用户的「应用程序」文件夹，已有同名应用时会停止。
 
 ### 启动 Codex Pulse
 
@@ -58,6 +62,8 @@ open "$HOME/Applications/Codex Pulse.app"
 | 同心圆 | 日志中记录的额度周期、剩余比例、重置时间和匀速使用参考线 |
 
 悬停约 200 毫秒展开，移进卡片可查看分类详情和曲线采样点。移开鼠标或按 **Esc** 收起。工具栏空间不足时，悬停第一个启用的图标即可切换已启用的卡片。Token 数量统一用 K 表示，1K 等于 1,000 Token。
+
+仅在查看上下文卡片时按需分词。估算分类期间，卡片可以先显示日志中的实测总量。连续 60 秒没有分类明细请求时，读取器会释放分词器，保留当前窗口已计算的分类计数。
 
 - 上下文总量来自日志。分类按可见文本估算，按占用量从大到小排列，前三项标有序号。占比以窗口上限为分母。图片、压缩和工具输出截断会造成差异。
 - 点击「消息」可对比用户消息和助手回复。展开「工具调用」或「工具输出」可查看占用最大的三个工具分组，其余合并显示。无法识别的工具和无法匹配调用的输出计入「未分类」。

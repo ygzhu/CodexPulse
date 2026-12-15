@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.6.0) · 2026-12-15
+
+- Moved conversation and dashboard statistics to a bundled Rust executable. The app no longer needs Python, Xcode Command Line Tools or a separate vocabulary file at runtime.
+- Added on-demand tokenization for the context card. It can show recorded usage while estimating categories. The reader reuses counts for the active window and releases the tokenizer after 60 seconds without detail requests.
+- Avoided redundant dashboard redraws when statistics stay unchanged. Quota checks still run on every refresh.
+- Kept the existing dashboard cache, preferences and permission requirements.
+
 ## [0.5.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.5.0) · 2026-12-15
 
 - Replaced the menu with a pinnable dashboard for local usage across conversations, with time ranges, token trends and model shares.

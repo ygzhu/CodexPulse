@@ -1,24 +1,24 @@
 import Foundation
 
-struct UsageBucket: Decodable, Sendable {
+struct UsageBucket: Decodable, Sendable, Equatable {
     let at: Int
     let input: Int
     let output: Int
     let cached: Int?
 }
 
-struct UsageModel: Decodable, Sendable {
+struct UsageModel: Decodable, Sendable, Equatable {
     let name: String
     let tokens: Int
 }
 
-struct QuotaPoint: Decodable, Sendable {
+struct QuotaPoint: Decodable, Sendable, Equatable {
     let atMs: Int
     var at: Int { atMs / 1_000 }
     let remaining: Double
 }
 
-struct QuotaWindow: Decodable, Sendable {
+struct QuotaWindow: Decodable, Sendable, Equatable {
     let minutes: Int
     let at: Int
     let resetsAt: Int?
@@ -39,7 +39,7 @@ struct QuotaWindow: Decodable, Sendable {
     }
 }
 
-struct UsageSnapshot: Decodable, Sendable {
+struct UsageSnapshot: Decodable, Sendable, Equatable {
     let buckets: [UsageBucket]
     let models: [UsageModel]
     let sessions: Int

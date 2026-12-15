@@ -1,20 +1,25 @@
 """Exercise the menu history reader with isolated synthetic rollouts."""
 
+import hashlib
 import json
 import os
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import history
+
+CORE = Path(__file__).resolve().parents[1] / ".build/Codex Pulse.app/Contents/Resources/bin/pulse-core"
+READ_CHUNK_BYTES = 64 * 1024
+NOW = datetime.now().astimezone().replace(microsecond=0)
 
 
-NOW = datetime(2026, 5, 10, 16, 30)
+def local_days_ago(days):
+    local = NOW.replace(tzinfo=None) - timedelta(days=days)
+    return local.astimezone()
 
 
 def request(at, response, *, inputs=2000, outputs=300, cached=1500, model="example"):
@@ -79,7 +84,13 @@ class HistoryTests(unittest.TestCase):
             index.commit()
 
     def snapshot(self, days=1, thread="private-thread"):
-        return history.snapshot(self.home, {"days": days, "thread": thread}, NOW)
+        result = subprocess.run(
+            [CORE, "history"], input=json.dumps({"days": days, "thread": thread}) + "\n",
+            env={**os.environ, "HOME": str(self.home)}, text=True, capture_output=True, check=True,
+        )
+        data = json.loads(result.stdout)
+        self.assertNotIn("error", data)
+        return data
 
     def test_ranges_use_request_time_and_valid_samples_across_user_threads(self):
         first = request(NOW, "initial")
@@ -87,8 +98,8 @@ class HistoryTests(unittest.TestCase):
         copied["payload"]["thread_id"] = "elsewhere"
         completed = message("first", 100, 1000)
         append(self.log, first, first, copied, completed, completed, message("next", 120, 3000),
-               message("fast", 100, 1), request(NOW - timedelta(days=6), "week"),
-               request(NOW - timedelta(days=29), "month"), request(NOW - timedelta(days=45), "older"))
+               message("fast", 100, 1), request(local_days_ago(6), "week"),
+               request(local_days_ago(29), "month"), request(local_days_ago(45), "older"))
         append(self.other, request(NOW, "archived", model="second", inputs=1000, cached=None))
         current = self.snapshot()
         self.assertEqual(current["sessions"], 2)
@@ -96,7 +107,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(current["cached"], 1500)
         self.assertEqual(current["speed"], 55)
         self.assertEqual(current["buckets"], [{
-            "at": int(NOW.replace(minute=0).timestamp()), "input": 3000, "output": 600, "cached": 1500,
+            "at": int(NOW.replace(minute=0, second=0).timestamp()), "input": 3000, "output": 600, "cached": 1500,
         }])
         self.assertEqual(current["models"], [
             {"name": "example", "tokens": 2300}, {"name": "second", "tokens": 1300},
@@ -105,7 +116,12 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.snapshot(30)["input"], 7000)
         full = self.snapshot(0)
         self.assertEqual(full["input"], 9000)
-        self.assertEqual(len(full["buckets"]), 3)
+        expected_months = {}
+        for age, inputs in [(0, 3000), (6, 2000), (29, 2000), (45, 2000)]:
+            local = local_days_ago(age).replace(tzinfo=None)
+            month = int(local.replace(day=1, hour=0, minute=0, second=0).timestamp())
+            expected_months[month] = expected_months.get(month, 0) + inputs
+        self.assertEqual([(row["at"], row["input"]) for row in full["buckets"]], sorted(expected_months.items()))
 
     def test_updates_only_complete_lines_and_discards_unavailable_logs(self):
         append(self.log, request(NOW, "first"))
@@ -129,12 +145,12 @@ class HistoryTests(unittest.TestCase):
         self.assertIsNone(missing["speed"])
 
     def test_large_lines_and_markers_across_read_boundaries(self):
-        padding = "x" * (2 * history.READ_CHUNK_BYTES)
+        padding = "x" * (2 * READ_CHUNK_BYTES)
         append(self.log, {"type": "response_item", "payload": {"image": padding}})
         record = json.dumps(request(NOW, "split-record"))
         split_at = record.index("token_usage_record") + len("token")
         with self.log.open("a") as stream:
-            stream.write(" " * (history.READ_CHUNK_BYTES - split_at) + record + "\n")
+            stream.write(" " * (READ_CHUNK_BYTES - split_at) + record + "\n")
         self.assertEqual(self.snapshot()["input"], 2000)
 
     def test_downsampling_retains_quota_recovery_for_forecast(self):
@@ -166,6 +182,9 @@ class HistoryTests(unittest.TestCase):
         current = self.snapshot()
         self.assertEqual(current["source"], "current")
         self.assertTrue(current["account"])
+        # Existing notification reservations use the v0.5.0 owner hash.
+        owner = json.dumps(["private-account", "private-user"]).encode()
+        self.assertEqual(current["account"], hashlib.sha256(owner).hexdigest())
         self.assertEqual(self.snapshot(0)["quotas"], current["quotas"])
         points = current["quotas"][0]["samples"]
         self.assertLessEqual(len(points), 60)
@@ -182,12 +201,12 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.snapshot()["source"], "local")
 
     def test_cli_omits_sensitive_fields_and_removes_deleted_threads(self):
-        now = datetime.now()
+        now = datetime.now().astimezone().replace(microsecond=0)
         append(self.log, request(now, "private-response"), quota(now, None, 25), {
             "type": "response_item", "payload": {"text": "private-message"},
         })
         result = subprocess.run(
-            [sys.executable, "-I", "-B", history.__file__], input='{"days":1}\n',
+            [CORE, "history"], input='{"days":1}\n',
             text=True, capture_output=True, check=True, env={**os.environ, "HOME": str(self.home)},
         )
         self.assertEqual(json.loads(result.stdout)["input"], 2000)

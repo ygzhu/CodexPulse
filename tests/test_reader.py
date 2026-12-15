@@ -4,15 +4,34 @@ import json
 import os
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-import reader
-from tokenizer import count_tokens
+RESOURCES = Path(__file__).resolve().parents[1] / ".build/Codex Pulse.app/Contents/Resources"
+CORE = RESOURCES / "bin/pulse-core"
+
+
+class PackagedReader:
+    def __init__(self, home):
+        self.process = subprocess.Popen(
+            [CORE, "reader"], env={**os.environ, "HOME": str(home.parent)},
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )
+
+    def metrics(self, thread, *, details=True):
+        request = {"metrics": True, "thread": thread, "details": details}
+        print(json.dumps(request), file=self.process.stdin, flush=True)
+        return json.loads(self.process.stdout.readline())
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.stdout.close()
+        self.process.wait(timeout=5)
+        if self.process.returncode != 0:
+            raise RuntimeError(f"Reader exited with {self.process.returncode}")
 
 
 SAMPLE_TIME = datetime(2025, 1, 1, tzinfo=timezone.utc)
@@ -61,13 +80,18 @@ def completed_message(*, tokens=60, start=SAMPLE_MS, duration=1000):
 
 
 class ReaderTests(unittest.TestCase):
+    def start_reader(self):
+        worker = PackagedReader(self.home)
+        self.addCleanup(worker.close)
+        return worker
+
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.home = Path(scratch.name) / ".codex"
         self.home.mkdir()
         self.log = self.home / "rollout.jsonl"
-        self.reader = reader.SessionReader(self.home)
+        self.reader = self.start_reader()
         with closing(sqlite3.connect(self.home / "state_5.sqlite")) as database:
             database.execute("""
                 CREATE TABLE threads (id, title, rollout_path, model,
@@ -92,10 +116,27 @@ class ReaderTests(unittest.TestCase):
             for record in records:
                 print(json.dumps(record), file=log)
 
-    def test_host_queries_local_thread_through_python_child(self):
+    def test_empty_token_info_preserves_the_measured_window(self):
+        self.append(usage_event(self.usage))
+        measured = self.reader.metrics(THREAD_ID)
+        self.append({"type": "event_msg", "payload": {"type": "token_count", "info": {}}})
+        self.assertEqual(self.reader.metrics(THREAD_ID), measured)
+
+    def test_same_size_log_rewrite_discards_stale_message_counts(self):
+        padding = {"type": "response_item", "payload": message("unchanged " * 100)}
+        self.append({"type": "response_item", "payload": message("hello")}, padding, usage_event(self.usage))
+        original = self.reader.metrics(THREAD_ID)
+        original_stat = self.log.stat()
+        self.log.write_text(self.log.read_text().replace("hello", "a b c"))
+        os.utime(self.log, (original_stat.st_atime, original_stat.st_mtime + 1))
+        updated = self.reader.metrics(THREAD_ID)
+        self.assertNotEqual(updated["categories"]["messages"], original["categories"]["messages"])
+        self.assertEqual(updated, self.start_reader().metrics(THREAD_ID))
+
+    def test_host_queries_local_thread_through_rust_child(self):
         self.append(usage_event(self.usage))
         query = Path(__file__).with_name("query.mjs")
-        host_module = Path(reader.__file__).parent.parent / "host" / "integrate.mjs"
+        host_module = RESOURCES / "host" / "integrate.mjs"
         result = subprocess.run(
             ["node", query, host_module, THREAD_ID],
             env={**os.environ, "HOME": str(self.home.parent)},
@@ -123,10 +164,10 @@ class ReaderTests(unittest.TestCase):
         requests = [
             {"title": "Example"},
             {"metrics": True, "title": "Example"},
-            {"metrics": True, "thread": THREAD_ID},
+            {"metrics": True, "thread": THREAD_ID, "details": True},
         ]
         result = subprocess.run(
-            [sys.executable, "-I", "-B", reader.__file__],
+            [CORE, "reader"],
             env={**os.environ, "HOME": str(self.home.parent)},
             input="".join(json.dumps(request) + "\n" for request in requests),
             capture_output=True,
@@ -147,6 +188,7 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual(selected["breakdown"][category]["unclassified"], selected["categories"][category])
 
     def test_breakdown_groups_messages_and_pairs_out_of_order_tool_outputs(self):
+        # Expected token counts below were captured with v0.5.0 o200k_base.
         question = "Can you check the patch?"
         answer = "The patch applies cleanly."
         patch_result = "Applied"
@@ -172,11 +214,11 @@ class ReaderTests(unittest.TestCase):
         )
         snapshot = self.reader.metrics(THREAD_ID)
         breakdown = snapshot["breakdown"]
-        self.assertEqual(breakdown["messages"]["user"], count_tokens(question))
-        self.assertEqual(breakdown["messages"]["assistant"], count_tokens(answer))
-        self.assertEqual(breakdown["calls"]["exec_command"], count_tokens("exec_command") + count_tokens("{}"))
-        self.assertEqual(breakdown["results"]["exec_command"], count_tokens(check_result))
-        self.assertEqual(breakdown["results"]["apply_patch"], count_tokens(patch_result))
+        self.assertEqual(breakdown["messages"]["user"], 6)
+        self.assertEqual(breakdown["messages"]["assistant"], 6)
+        self.assertEqual(breakdown["calls"]["exec_command"], 3)
+        self.assertEqual(breakdown["results"]["exec_command"], 4)
+        self.assertEqual(breakdown["results"]["apply_patch"], 1)
         for category in ("messages", "calls", "results"):
             self.assertEqual(sum(breakdown[category].values()), snapshot["categories"][category])
 
@@ -203,10 +245,25 @@ class ReaderTests(unittest.TestCase):
         next_usage = {"input_tokens": 10200, "output_tokens": 100, "total_tokens": 10300}
         self.append({"type": "token_usage_record", "payload": {"usage": next_usage}}, usage_event(next_usage))
         updated = self.reader.metrics(THREAD_ID)
-        self.assertEqual(updated["categories"]["results"], count_tokens(output))
+        self.assertEqual(updated["categories"]["results"], 2)
         self.assertEqual(self.reader.metrics(THREAD_ID), updated)
-        self.assertEqual(updated["breakdown"]["results"]["unclassified"], count_tokens(output))
+        self.assertEqual(updated["breakdown"]["results"]["unclassified"], 2)
         self.assertEqual(updated["contextDelta"], next_usage["total_tokens"] - self.usage["total_tokens"])
+
+    def test_late_details_follow_the_measured_request_across_summary_refreshes(self):
+        self.append({"type": "response_item", "payload": message("Summary")},
+                    model_request("first", self.usage), usage_event(self.usage))
+        summary = self.reader.metrics(THREAD_ID, details=False)
+        self.assertEqual(summary["categories"], {})
+        self.assertEqual(summary["used"], self.usage["total_tokens"])
+        self.append({"type": "response_item", "payload": message("Tool output")})
+        self.assertEqual(self.reader.metrics(THREAD_ID, details=False), summary)
+        self.assertEqual(self.reader.metrics(THREAD_ID)["categories"]["messages"], 1)
+        self.append(model_request("second", self.usage), usage_event(self.usage))
+        self.assertEqual(self.reader.metrics(THREAD_ID, details=False)["breakdown"], {})
+        updated = self.reader.metrics(THREAD_ID)
+        self.assertEqual(updated["categories"]["messages"], 3)
+        self.assertEqual(self.reader.metrics(THREAD_ID), updated)
 
     def test_repeated_usage_preserves_pending_request_before_tool_output(self):
         previous = usage_event({"total_tokens": self.usage["input_tokens"]})
@@ -310,11 +367,11 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(updated["used"], 500)
         self.assertIsNone(updated["contextDelta"])
         self.assertIsNone(updated["lastCompactedAt"])
-        self.assertEqual(updated["breakdown"]["messages"]["user"], count_tokens(summary))
+        self.assertEqual(updated["breakdown"]["messages"]["user"], 4)
         for field in ("input", "output", "cached"):
             self.assertIsNone(updated[field])
-        self.assertEqual(updated["categories"]["messages"], count_tokens(summary))
-        self.assertEqual(reader.SessionReader(self.home).metrics(THREAD_ID), updated)
+        self.assertEqual(updated["categories"]["messages"], 4)
+        self.assertEqual(self.start_reader().metrics(THREAD_ID), updated)
         self.append(usage_event({"total_tokens": 600}))
         window_only = self.reader.metrics(THREAD_ID)
         self.assertEqual(window_only["used"], 600)
@@ -387,8 +444,21 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(measured["peakSpeed"], 60)
         self.assertEqual(measured["ttftMs"], 500)
         self.assertEqual(len(measured["speeds"]), 2)
-        self.assertEqual(measured["categories"]["messages"], count_tokens("Summary"))
-        self.assertEqual(measured, reader.SessionReader(self.home).metrics(THREAD_ID))
+        self.assertEqual(measured["categories"]["messages"], 1)
+        self.assertEqual(measured, self.start_reader().metrics(THREAD_ID))
+
+    def test_new_chat_uses_last_complete_quota_before_partial_tail(self):
+        sample = usage_event(self.usage)
+        primary = {"window_minutes": 300, "used_percent": 25}
+        sample["payload"]["rate_limits"] = {"primary": primary}
+        self.append(sample)
+        primary["used_percent"] = 30
+        self.append(sample, {"type": "response_item", "payload": message("padding" * 20000)})
+        with self.log.open("a") as log:
+            log.write('{"type": "event_msg", "payload": {"rate_limits":')
+        self.assertEqual(self.reader.metrics(None)["quotas"][0]["usedPercent"], 30)
+        self.log.write_text('{"rate_limits": invalid}\n' + self.log.read_text())
+        self.assertEqual(self.reader.metrics(None)["quotas"][0]["usedPercent"], 30)
 
     def test_new_chat_exposes_only_quota_and_wrong_thread_never_gets_a_fallback(self):
         sample = usage_event(self.usage)

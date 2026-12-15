@@ -127,6 +127,12 @@
     append(usage, 'strong', 'meter-title', '已使用 ' + percent(data.used, data.limit))
     append(usage, 'span', 'meter-muted', formatTokens(data.used) + ' / ' + formatTokens(data.limit))
     const bar = append(card, 'div', 'meter-bar')
+    if (Object.keys(data.categories).length === 0) {
+      barSegment(bar, 'blue', data.used / data.limit)
+      renderWindowHistory(card, data)
+      append(card, 'p', 'meter-note', '正在估算分类用量…')
+      return
+    }
     const visible = categories
       .filter(item => data.categories[item.key] > 0)
       .sort((left, right) => data.categories[right.key] - data.categories[left.key])

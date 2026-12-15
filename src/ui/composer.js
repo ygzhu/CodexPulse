@@ -217,18 +217,24 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     globalThis.reportMeterStatus(status)
   }
 
+  function showingContext(mount) {
+    return active?.mount === mount && active.kind === 'context'
+  }
+
   function refresh(mount) {
     if (mount.pending) return
     if (!mount.thread && (active?.mount !== mount || active.kind !== 'quota')) return
     const request = ++sequence
     mount.pending = request
-    requests.set(request, mount)
-    globalThis.requestMeterSnapshot(JSON.stringify({thread: mount.thread, request}))
+    const details = showingContext(mount)
+    requests.set(request, {mount, details})
+    globalThis.requestMeterSnapshot(JSON.stringify({thread: mount.thread, request, details}))
   }
 
   globalThis.receiveMeterSnapshot = (request, data) => {
-    const mount = requests.get(request)
-    if (!mount) return
+    const pending = requests.get(request)
+    if (!pending) return
+    const {mount, details} = pending
     requests.delete(request)
     mount.pending = null
     if (!mount.host.isConnected) return
@@ -236,11 +242,14 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     if (!data.error && (data.selected || null) !== mount.thread) return
     mount.receivedAt = performance.now()
     const showingQuota = active?.mount === mount && active.kind === 'quota'
-    if (!showingQuota && JSON.stringify(data) === JSON.stringify(mount.data)) return
-    mount.data = data
-    updateArc(mount)
-    if (active?.mount === mount) draw()
-    reportStatus()
+    if (showingQuota || JSON.stringify(data) !== JSON.stringify(mount.data)) {
+      mount.data = data
+      updateArc(mount)
+      if (active?.mount === mount) draw()
+      reportStatus()
+    }
+    // Context can open while a summary is pending, even when that summary hasn't changed.
+    if (!details && !data.error && showingContext(mount)) refresh(mount)
   }
 
   function updateArc(mount) {

@@ -28,14 +28,14 @@ private struct UsageQuery: Encodable, Equatable, Sendable {
         let task = Process()
         let input = Pipe()
         let output = Pipe()
-        let script = Bundle.main.resourceURL!.appendingPathComponent("metrics/history.py")
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        task.arguments = ["-I", "-B", script.path]
+        task.executableURL = Bundle.main.resourceURL!.appendingPathComponent("bin/pulse-core")
+        task.arguments = ["history"]
         task.standardInput = input
         task.standardOutput = output
         var line = try JSONEncoder().encode(self)
         line.append(0x0A)
         try input.fileHandleForWriting.write(contentsOf: line)
+        try input.fileHandleForWriting.close()
         try task.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
@@ -85,7 +85,7 @@ struct QuotaAlert {
 final class UsageMonitor: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot?
     @Published private(set) var error: String?
-    @Published private(set) var loading = false
+    private(set) var loading = false
     @Published var days = 1 {
         didSet {
             if days != oldValue { invalidateSnapshot() }
@@ -107,7 +107,9 @@ final class UsageMonitor: ObservableObject {
         let changed = thread != self.thread
         self.thread = thread
         self.reminders = reminders
-        if !reminders.enabled || !reminders.notifications { notificationError = nil }
+        if notificationError != nil && (!reminders.enabled || !reminders.notifications) {
+            notificationError = nil
+        }
         let monitoring = reminders.enabled && thread != nil
         let interval = TimeInterval(visible ? refreshSeconds : max(refreshSeconds, 30))
         if !monitoring { updateIndicator(nil) }
@@ -138,6 +140,11 @@ final class UsageMonitor: ObservableObject {
         refresh()
     }
 
+    func retry() {
+        error = nil
+        refresh()
+    }
+
     func refresh() {
         guard timer != nil, !loading else { return }
         let requested = query
@@ -154,12 +161,13 @@ final class UsageMonitor: ObservableObject {
             }
             switch result {
             case .success(let data):
-                snapshot = data
-                error = nil
+                if snapshot != data { snapshot = data }
+                if error != nil { error = nil }
                 evaluateAlerts(data)
             case .failure(let problem):
-                snapshot = nil
-                error = problem.localizedDescription
+                if snapshot != nil { snapshot = nil }
+                let message = problem.localizedDescription
+                if error != message { error = message }
                 updateIndicator(nil)
             }
         }
@@ -171,7 +179,7 @@ final class UsageMonitor: ObservableObject {
         let alerts = QuotaAlert.eligible(in: data, settings: reminders, now: now)
         updateIndicator(alerts.map { $0.window.remaining }.min())
         guard reminders.notifications, !alerts.isEmpty else {
-            notificationError = nil
+            if notificationError != nil { notificationError = nil }
             return
         }
         for alert in alerts where alert.reserveNotification(in: .standard, now: now) {

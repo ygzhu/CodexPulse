@@ -5,7 +5,7 @@ Codex Pulse is an unofficial desktop enhancement. The launcher starts the instal
 - The host attaches to the main frame of `app://-/index.html` pages. It loads local scripts in an isolated JavaScript world. The DOM is shared with the host application, so card contents can be visible to that page.
 - The readers open `~/.codex/state_5.sqlite` in read-only mode and trust the rollout paths recorded there. The composer requests a thread by ID or asks for a new-chat quota lookup. The host sends the active thread UUID to the local launcher when connected so the panel can select quota records. Treat local Codex files as sensitive.
 - The reader processes message bodies and tool output locally. Its response includes aggregate counts, the thread ID, model name, timing samples and quota snapshots. Tool groups use a fixed list of public labels. Other tool names, call IDs and tool arguments stay in the reader. The project adds no telemetry endpoint.
-- Dependency setup contacts the configured Python package index and OpenAI’s public vocabulary host. Normal use relies on locally bundled dependencies. ChatGPT continues to make its own requests.
+- For the unreleased v0.6.0 source build, Cargo fetches the [locked dependencies](src/metrics/Cargo.lock) from the configured Rust registry. The app bundles `Contents/Resources/bin/pulse-core`, which includes the tokenizer vocabulary. Both the resident `reader` command and the single-query `history` command communicate locally through standard input and output. ChatGPT continues to make its own requests.
 
 ## Dashboard data on your Mac
 

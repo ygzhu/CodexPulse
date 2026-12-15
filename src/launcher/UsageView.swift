@@ -138,9 +138,14 @@ struct UsageView: View {
             .font(.caption)
             if snapshot.quotas.isEmpty {
                 Text("暂未找到本机额度记录。").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(snapshot.quotas, id: \.minutes) { quota in
-                QuotaRow(quota: quota, verified: verified, expanded: showsQuotaTrends)
+            } else {
+                // Staleness and daily budgets age even when the log has no new records.
+                TimelineView(.everyMinute) { _ in
+                    let now = Date()
+                    ForEach(snapshot.quotas, id: \.minutes) { quota in
+                        QuotaRow(quota: quota, verified: verified, expanded: showsQuotaTrends, now: now)
+                    }
+                }
             }
         }
         .padding(12)
@@ -211,9 +216,9 @@ private struct QuotaRow: View {
     let quota: QuotaWindow
     let verified: Bool
     let expanded: Bool
+    let now: Date
 
     var body: some View {
-        let now = Date()
         let stale = quota.isStale(at: now)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {

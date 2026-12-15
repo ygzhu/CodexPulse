@@ -1,16 +1,9 @@
 # Third-party notices
 
-The [MIT license](LICENSE) covers the original code in this repository. The local build also uses the following components.
+The original Codex Pulse code is covered by the [MIT license](LICENSE).
 
-| Component | License or origin | Where to find the notice |
-| --- | --- | --- |
-| [tiktoken 0.11.0](https://pypi.org/project/tiktoken/0.11.0/) | MIT, copyright 2022 OpenAI and Shantanu Jain | `metrics/vendor/tiktoken-0.11.0.dist-info/licenses/LICENSE` |
-| [regex 2025.11.3](https://pypi.org/project/regex/2025.11.3/) | Apache-2.0 AND CNRI-Python | `metrics/vendor/regex-2025.11.3.dist-info/licenses/LICENSE.txt` |
+The Rust helper uses [tiktoken-rs](https://github.com/zurawiki/tiktoken-rs/tree/72a5a800651a1cea1ad609292446ba02c80e3bcd) 0.12.1 under the [MIT license](licenses/tiktoken-rs.txt). It includes code from OpenAI's [tiktoken](https://github.com/openai/tiktoken) under its [MIT license](licenses/tiktoken.txt). The crate embeds the o200k_base vocabulary with SHA-256 digest `446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d`.
 
-The paths above are relative to the app’s `Contents/Resources` directory. The build copies the original wheel license files unchanged.
+[Cargo.lock](src/metrics/Cargo.lock) pins the Rust dependencies. During packaging the build copies their license and attribution files to `Contents/Resources/licenses`. The helper links to the SQLite library provided by macOS.
 
-The regex wheel attributes its original CPython code to Secret Labs AB (1998–2001). Its license file includes the Apache text. The build also carries the [CNRI-Python text](licenses/CNRI-Python.txt) from the [SPDX license list](https://spdx.org/licenses/CNRI-Python.html).
-
-The build downloads the [o200k_base vocabulary](https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken) from OpenAI and verifies its SHA-256 digest in [tokenizer.py](src/metrics/tokenizer.py). The vocabulary is outside this repository. The local app includes a cached copy. Review redistribution rights separately before sharing a binary.
-
-ChatGPT, Codex and the bundled Node.js executable are supplied by the user's existing ChatGPT installation. The project does not redistribute that installation. This project is independent of OpenAI.
+ChatGPT, Codex and the Node.js executable used by the launcher are supplied by the user's ChatGPT installation. This independent project does not distribute that installation.

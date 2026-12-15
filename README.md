@@ -10,15 +10,19 @@ Codex Pulse is an independent macOS launcher for Codex in ChatGPT. Hover beside 
 
 ## Try it
 
-**Compatibility** · Apple Silicon, macOS 14 or later, Xcode Command Line Tools, and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. Launch and connection tests used isolated profiles on macOS 15.5 with ChatGPT 26.1209.41427 and 26.1212.21740. The app relies on private UI structure and local log formats that can change with desktop updates.
+Codex Pulse requires Apple Silicon, macOS 14 or later and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. Desktop updates can change the UI structure and local log formats.
+
+**v0.6.0** includes a Rust reader for conversation and dashboard metrics. The app runs without Python or Xcode Command Line Tools.
 
 ### Download for Apple Silicon
 
-Download the app ZIP and its `.sha256` file from [v0.5.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.5.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.5.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
+Launch and connection tests used an isolated profile on macOS 15.5 with ChatGPT 26.1212.21740.
+
+Download the app ZIP and its `.sha256` file from [v0.6.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.6.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.6.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
 ### Build from source
 
-Get the source via **Code → Download ZIP** or clone this repository. Extract it and run these commands from the project root.
+To build **v0.6.0** from source, install Xcode Command Line Tools and stable Rust (`rustc` and `cargo`). The checks use Node.js 20 or later on your PATH or the Node executable bundled with ChatGPT. Get the source via **Code → Download ZIP** or clone this repository. Run these commands from the project root.
 
 ```sh
 ./scripts/prepare.sh
@@ -27,7 +31,7 @@ Get the source via **Code → Download ZIP** or clone this repository. Extract i
 open "$HOME/Applications/Codex Pulse.app"
 ```
 
-The first command downloads two Python packages and the tokenizer vocabulary. The second runs checks and builds an ad hoc signed app. Installation targets your own Applications folder and refuses to replace an existing copy.
+The first command fetches the Rust dependencies pinned in [Cargo.lock](src/metrics/Cargo.lock). The second builds an ad hoc signed app and runs the checks, including synthetic tests using `/usr/bin/python3` from the developer tools. Installation targets your own Applications folder and refuses to replace an existing copy.
 
 ### Launch Codex Pulse
 
@@ -58,6 +62,8 @@ Click the waveform to open or close the panel. Pin it to keep it visible and dra
 | Concentric circles | Recorded quota windows, remaining percentages, reset times and a usage pace marker |
 
 Hold the pointer over an icon for about 200 ms. Move into the card to expand rows or inspect chart points. Move away or press **Esc** to close it. In narrow layouts, the first enabled icon opens tabs for the enabled cards. Token counts use K, where 1K equals 1,000 tokens.
+
+The context card can show the recorded total while the reader estimates categories. Only this card asks for tokenization. The reader releases the tokenizer after 60 seconds without a detail request and keeps the counts for the current window.
 
 The context card ranks categories by estimated tokens and numbers the top three. Expand **消息** to compare user and assistant text, or **工具调用** and **工具输出** to see the largest tool groups. Unrecognized tools and unmatched results count toward **未分类**.
 
