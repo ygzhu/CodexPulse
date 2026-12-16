@@ -1,7 +1,8 @@
 use crate::rollout::read_boundary;
-use crate::samples::{quota_samples, QuotaSample};
+use crate::samples::{message_duration_ms, quota_samples, QuotaSample};
 use crate::session::Session;
 use crate::window::{Content, Window};
+use crate::{Source, Storage};
 use anyhow::{ensure, Result};
 use memchr::memmem;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -10,7 +11,6 @@ use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::{FileExt, MetadataExt};
-use std::path::Path;
 use std::time::{Duration, Instant};
 use tiktoken_rs::CoreBPE;
 
@@ -45,16 +45,25 @@ impl Reader {
         }
     }
 
-    pub fn query(&mut self, home: &Path, request: &Value) -> Result<Value> {
+    fn tokenizer(&mut self) -> Result<&CoreBPE> {
+        self.last_detail = Some(Instant::now());
+        match self.tokenizer {
+            Some(ref encoder) => Ok(encoder),
+            None => Ok(self.tokenizer.insert(tiktoken_rs::o200k_base()?)),
+        }
+    }
+
+    pub fn query(&mut self, storage: &Storage, request: &Value) -> Result<Value> {
         ensure!(
             request["metrics"] == true && request.get("thread").is_some(),
             "missing thread"
         );
-        let database = Connection::open_with_flags(
-            home.join(".codex/state_5.sqlite"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
+        let database =
+            Connection::open_with_flags(&storage.index, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         if request["thread"].is_null() {
+            if matches!(storage.source, Source::Remote) {
+                return Ok(json!({"quotas":[]}));
+            }
             return Ok(json!({"quotas":latest_quotas(&database)?}));
         }
         let Some(thread) = request["thread"].as_str().filter(|text| !text.is_empty()) else {
@@ -73,7 +82,7 @@ impl Reader {
             )
             .optional()?;
         let Some((path, model)) = selected else {
-            return Ok(json!({"error":"未找到对应的本地主会话。"}));
+            return Ok(json!({"error":"未找到对应的主会话。"}));
         };
         drop(database);
         let mut file = File::open(path)?;
@@ -93,13 +102,7 @@ impl Reader {
         result["breakdown"] = json!({});
         if request["details"] == true && rollout.window.has_measurement() {
             if rollout.detail_offset < rollout.window.measured_end {
-                if self.tokenizer.is_none() {
-                    self.tokenizer = Some(tiktoken_rs::o200k_base()?);
-                }
-                self.last_detail = Some(Instant::now());
-                if let Some(encoder) = &self.tokenizer {
-                    rollout.read_details(&mut file, encoder)?;
-                }
+                rollout.read_details(&mut file, self.tokenizer()?)?;
             }
             if self.tokenizer.is_some() {
                 self.last_detail = Some(Instant::now());
@@ -108,9 +111,67 @@ impl Reader {
             result["categories"] = counts["categories"].take();
             result["breakdown"] = counts["breakdown"].take();
         }
+        // Never mix a text estimate into the measured trend, average or peak.
+        if request["speedDetails"] == true && result["speed"].is_null() {
+            if let Some(estimate) = &mut rollout.speed_estimate {
+                if estimate.speed.is_none() {
+                    estimate.read_and_count(&file, self.tokenizer()?)?;
+                }
+                if let Some(speed) = estimate.speed {
+                    result["speed"] = json!(speed);
+                    result["speedEstimated"] = json!(true);
+                }
+            }
+        }
         self.current = Some(rollout);
         Ok(result)
     }
+}
+
+// Store the byte range, never message text. Only the speed card needs this read.
+struct SpeedEstimate {
+    offset: u64,
+    length: usize,
+    speed: Option<f64>,
+}
+
+impl SpeedEstimate {
+    fn supports(record: &Value) -> bool {
+        let payload = &record["payload"];
+        if record["type"] != "event_msg" || payload["type"] != "item_completed" {
+            return false;
+        }
+        if payload["item"]["type"] != "AgentMessage" || !payload["content_token_count"].is_null() {
+            return false;
+        }
+        message_duration_ms(payload).is_some() && message_text(payload).next().is_some()
+    }
+
+    fn read_and_count(&mut self, file: &File, encoder: &CoreBPE) -> Result<()> {
+        let mut line = vec![0; self.length];
+        file.read_exact_at(&mut line, self.offset)?;
+        let record: Value = serde_json::from_slice(&line)?;
+        let payload = &record["payload"];
+        let Some(duration) = message_duration_ms(payload) else {
+            return Ok(());
+        };
+        let tokens = message_text(payload)
+            .map(|text| encoder.count_ordinary(text))
+            .sum::<usize>();
+        if tokens > 0 {
+            self.speed = Some(tokens as f64 / Duration::from_millis(duration as u64).as_secs_f64());
+        }
+        Ok(())
+    }
+}
+
+fn message_text(payload: &Value) -> impl Iterator<Item = &str> {
+    payload["item"]["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .filter(|text| !text.is_empty())
 }
 
 #[derive(Default)]
@@ -125,6 +186,7 @@ struct Rollout {
     window: Window,
     detail_offset: u64,
     content: Content,
+    speed_estimate: Option<SpeedEstimate>,
 }
 
 impl Rollout {
@@ -162,6 +224,13 @@ impl Rollout {
             let record: Value = serde_json::from_slice(line)?;
             if !self.session.consume(&record)? {
                 return Ok(());
+            }
+            if SpeedEstimate::supports(&record) {
+                self.speed_estimate = Some(SpeedEstimate {
+                    offset,
+                    length: line.len(),
+                    speed: None,
+                });
             }
             if record["type"] == "compacted" {
                 self.window = Window::default();

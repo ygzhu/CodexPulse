@@ -15,16 +15,21 @@ struct ReminderSettings: Codable, Equatable {
     var notifications = false
 }
 
+struct HistoryError: Decodable, LocalizedError {
+    let error: String
+    var errorDescription: String? { error }
+
+    init(_ message: String) {
+        error = message
+    }
+}
+
 private struct UsageQuery: Encodable, Equatable, Sendable {
     let days: Int
     let thread: String?
+    let hostId: String?
 
-    private struct ReaderError: Decodable, LocalizedError {
-        let error: String
-        var errorDescription: String? { error }
-    }
-
-    func readSnapshot() throws -> UsageSnapshot {
+    func readLocalSnapshot() throws -> UsageSnapshot {
         let task = Process()
         let input = Pipe()
         let output = Pipe()
@@ -40,9 +45,9 @@ private struct UsageQuery: Encodable, Equatable, Sendable {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
         let decoder = JSONDecoder()
-        if let problem = try? decoder.decode(ReaderError.self, from: data) { throw problem }
+        if let problem = try? decoder.decode(HistoryError.self, from: data) { throw problem }
         guard task.terminationStatus == 0 else {
-            throw ReaderError(error: "统计进程异常退出，请重试。")
+            throw HistoryError("统计进程异常退出，请重试。")
         }
         return try decoder.decode(UsageSnapshot.self, from: data)
     }
@@ -85,7 +90,8 @@ struct QuotaAlert {
 final class UsageMonitor: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot?
     @Published private(set) var error: String?
-    private(set) var loading = false
+    private var reading: Task<Void, Never>?
+    var loading: Bool { reading != nil }
     @Published var days = 1 {
         didSet {
             if days != oldValue { invalidateSnapshot() }
@@ -95,17 +101,27 @@ final class UsageMonitor: ObservableObject {
     private var timer: Timer?
     private var thread: String?
     private var reminders = ReminderSettings()
-    private var query: UsageQuery { UsageQuery(days: days, thread: thread) }
+    private var hostId: String?
+    private var blockedReason: String?
+    private var query: UsageQuery { UsageQuery(days: days, thread: thread, hostId: hostId) }
+    typealias RemoteHistory = @MainActor (
+        _ hostId: String, _ days: Int, _ thread: String?, _ retry: Bool
+    ) async throws -> UsageSnapshot
+    private let readRemote: RemoteHistory
     private let updateIndicator: (Double?) -> Void
     @Published private(set) var notificationError: String?
 
-    init(updateIndicator: @escaping (Double?) -> Void) {
+    init(readRemote: @escaping RemoteHistory, updateIndicator: @escaping (Double?) -> Void) {
+        self.readRemote = readRemote
         self.updateIndicator = updateIndicator
     }
 
-    func configure(visible: Bool, thread: String?, refreshSeconds: Int, reminders: ReminderSettings) {
-        let changed = thread != self.thread
+    func configure(visible: Bool, thread: String?, refreshSeconds: Int, reminders: ReminderSettings,
+                   hostId: String?, blockedReason: String?) {
+        let changed = thread != self.thread || hostId != self.hostId || blockedReason != self.blockedReason
         self.thread = thread
+        self.hostId = hostId
+        self.blockedReason = blockedReason
         self.reminders = reminders
         if notificationError != nil && (!reminders.enabled || !reminders.notifications) {
             notificationError = nil
@@ -116,7 +132,9 @@ final class UsageMonitor: ObservableObject {
         if !visible && !monitoring {
             timer?.invalidate()
             timer = nil
+            reading?.cancel()
             snapshot = nil
+            error = nil
             return
         }
         if timer?.timeInterval != interval {
@@ -133,6 +151,7 @@ final class UsageMonitor: ObservableObject {
     }
 
     private func invalidateSnapshot() {
+        reading?.cancel()
         snapshot = nil
         error = nil
         notificationError = nil
@@ -142,20 +161,37 @@ final class UsageMonitor: ObservableObject {
 
     func retry() {
         error = nil
-        refresh()
+        refresh(retry: true)
     }
 
     func refresh() {
+        refresh(retry: false)
+    }
+
+    private func refresh(retry: Bool) {
         guard timer != nil, !loading else { return }
+        if let blockedReason {
+            if error != blockedReason { error = blockedReason }
+            return
+        }
         let requested = query
-        loading = true
-        Task {
-            let result = await Task.detached(priority: .utility) {
-                Result { try requested.readSnapshot() }
-            }.value
-            loading = false
+        reading = Task {
+            let result: Result<UsageSnapshot, Error>
+            do {
+                try Task.checkCancellation()
+                if let source = requested.hostId {
+                    result = .success(try await readRemote(source, requested.days, requested.thread, retry))
+                } else {
+                    result = .success(try await Task.detached(priority: .utility) {
+                        try requested.readLocalSnapshot()
+                    }.value)
+                }
+            } catch {
+                result = .failure(error)
+            }
+            reading = nil
             guard timer != nil else { return }
-            guard query == requested else {
+            guard !Task.isCancelled, query == requested else {
                 refresh()
                 return
             }

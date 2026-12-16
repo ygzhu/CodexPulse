@@ -10,7 +10,14 @@ struct ClientControls {
     var primary: String? = "启动 ChatGPT 并启用增强"
     var restart: String?
     var showStandard = false
+    var resolvingSource = false
     var quit = "退出 Codex Pulse"
+}
+
+enum DashboardSource: Hashable {
+    case current
+    case local
+    case remote(String)
 }
 
 @main
@@ -28,6 +35,27 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     private var quitWithClient = false
     private let quitTimeout: TimeInterval = 15
     private var monitoredThread: String?
+    @Published private(set) var currentHostId: String?
+    @Published private(set) var machines: [RemoteMachine] = []
+    @Published private(set) var machineError: String?
+    @Published var source: DashboardSource = .current {
+        didSet {
+            if source != oldValue { configureMonitor() }
+        }
+    }
+
+    var dashboardHostId: String? {
+        switch source {
+        case .current: currentHostId
+        case .local: nil
+        case .remote(let id): id
+        }
+    }
+
+    func machine(_ id: String) -> RemoteMachine? {
+        machines.first { $0.id == id }
+    }
+
     @Published private(set) var controls = ClientControls()
     @Published private(set) var loginStatus = SMAppService.Status.notRegistered
     @Published private(set) var permissionNote: String?
@@ -58,7 +86,10 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
             configureMonitor()
         }
     }
-    private lazy var monitor = UsageMonitor { [weak self] remaining in
+    private lazy var monitor = UsageMonitor(readRemote: { [weak self] id, days, thread, retry in
+        guard let session = self?.session else { throw HistoryError("远程统计连接已关闭。") }
+        return try await session.readHistory(hostId: id, days: days, thread: thread, retry: retry)
+    }) { [weak self] remaining in
         let button = self?.statusItem.button
         if let remaining {
             button?.contentTintColor = remaining <= 10 ? .systemRed : .systemOrange
@@ -144,9 +175,26 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    private var monitoredHostId: String? {
+        // When the panel closes, only the current conversation needs alerts.
+        panel == nil ? currentHostId : dashboardHostId
+    }
+
+    private var blockedReason: String? {
+        guard let hostId = monitoredHostId else { return nil }
+        let target = machine(hostId)
+        if target?.canRead == true { return nil }
+        return machineError ?? target?.message ?? "远程统计不可用，请在偏好设置中确认这台机器的授权。"
+    }
+
     private func configureMonitor() {
-        monitor.configure(visible: panel != nil, thread: monitoredThread,
-                          refreshSeconds: composer.refreshSeconds, reminders: reminders)
+        // Browsing another source must never send the active thread to it.
+        let hostId = monitoredHostId
+        let thread = hostId == currentHostId ? monitoredThread : nil
+        let waitingForSource = source == .current && controls.resolvingSource
+        monitor.configure(visible: panel != nil && !waitingForSource, thread: thread,
+                          refreshSeconds: composer.refreshSeconds, reminders: reminders,
+                          hostId: hostId, blockedReason: blockedReason)
     }
 
     func setNotifications(_ enabled: Bool) {
@@ -186,16 +234,17 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
             case .started:
                 next.status = "正在连接"
             case .waiting:
-                next.status = "等待本地会话"
-                note = "请打开本地对话。若仍无图标，请检查版本兼容性。"
+                next.status = "等待会话"
+                note = "请打开对话。若仍无图标，请检查版本兼容性。"
             case .reading:
                 next.status = "正在读取会话数据"
+                next.resolvingSource = true
             case .connected:
                 next.status = "已连接"
                 color = .systemGreen
             case .unavailable:
                 next.status = "会话数据不可用"
-                note = "请悬停查看原因，或切换本地对话。"
+                note = "请悬停查看原因，或切换对话。"
             case .missingControls, .failed, .disconnected:
                 next.status = "连接失败"
             }
@@ -220,11 +269,19 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
         }
         next.showStandard = failure != nil && session == nil && running.isEmpty
         if quitWithClient { next.quit = "取消随 ChatGPT 退出" }
+        let resolvingChanged = controls.resolvingSource != next.resolvingSource
         controls = next
         statusItem.button?.toolTip = "Codex Pulse · " + next.status
         let thread = failure == nil && connectedClient != nil ? session?.thread : nil
-        if monitoredThread != thread {
-            monitoredThread = thread
+        let previousReason = blockedReason
+        if machineError != session?.machineError { machineError = session?.machineError }
+        let updated = session?.machines ?? []
+        if updated != machines { machines = updated }
+        let host = session?.hostId
+        let changed = host != currentHostId || monitoredThread != thread
+        if host != currentHostId { currentHostId = host }
+        monitoredThread = thread
+        if changed || resolvingChanged || previousReason != blockedReason {
             configureMonitor()
         }
     }
@@ -267,7 +324,12 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
         let host = HostSession()
         session = host
         do {
-            try host.start(settings: composer, onChange: { [weak self] in self?.updateControls() }, onExit: { [weak self] code in
+            try host.start(settings: composer, onChange: { [weak self] in
+                self?.updateControls()
+            }, onAuthorization: { [weak self, weak host] id in
+                guard let self, let host, self.session === host, let target = self.machine(id) else { return }
+                self.confirmAuthorization(target)
+            }, onExit: { [weak self] code in
                 self?.hostExited(code)
             })
         } catch {
@@ -395,5 +457,71 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openClient()
         return true
+    }
+}
+
+extension Launcher {
+    func refreshMachines() {
+        do {
+            try session?.send(HostCommand(action: .machines))
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    func confirmAuthorization(_ target: RemoteMachine) {
+        guard target.canAuthorize, NSApp.modalWindow == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "为 \(target.alias) 启用远程统计？"
+        var explanation = "Codex Pulse 将通过 SSH 在该机器的当前用户目录安装或更新 pulse-core，读取 Codex 会话日志并创建统计缓存。仅将统计结果传回 Mac。"
+        if target.status == .changed {
+            explanation = "请先核实 SSH 目标和登录用户。\n\n" + explanation
+        }
+        alert.informativeText = explanation
+        let updates = NSButton(checkboxWithTitle: "允许自动更新此机器的组件", target: nil, action: nil)
+        updates.state = target.authorized && !target.autoUpdate ? .off : .on
+        updates.sizeToFit()
+        alert.accessoryView = updates
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "授权并安装")
+        alert.window.level = .modalPanel
+        NSApp.activate()
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        sendMachineAction(.authorize, target: target, autoUpdate: updates.state == .on)
+    }
+
+    func setAutoUpdate(_ enabled: Bool, target: RemoteMachine) {
+        sendMachineAction(.autoUpdate, target: target, autoUpdate: enabled)
+    }
+
+    func confirmRevocation(_ target: RemoteMachine) {
+        guard NSApp.modalWindow == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "撤销 \(target.alias) 的授权？"
+        alert.informativeText = "停止读取这台机器的用量并取消自动更新。已上传的文件会保留在远端。卸载只删除 pulse-core 程序，保留统计缓存和 Codex 日志。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "撤销授权")
+        if target.canRead && target.status != .busy {
+            alert.addButton(withTitle: "撤销并卸载")
+        }
+        alert.window.level = .modalPanel
+        NSApp.activate()
+        switch alert.runModal() {
+        case .alertSecondButtonReturn: sendMachineAction(.revoke, target: target)
+        case .alertThirdButtonReturn: sendMachineAction(.uninstall, target: target)
+        default: break
+        }
+    }
+
+    private func sendMachineAction(_ action: HostCommand.Action, target: RemoteMachine, autoUpdate: Bool? = nil) {
+        do {
+            guard let session, machine(target.id)?.alias == target.alias else {
+                throw HistoryError("机器列表已变化，请刷新后重新选择。")
+            }
+            try session.send(HostCommand(action: action, hostId: target.id, alias: target.alias,
+                                         autoUpdate: autoUpdate))
+        } catch {
+            NSAlert(error: error).runModal()
+        }
     }
 }

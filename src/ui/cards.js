@@ -287,7 +287,7 @@
     row(card, '累计 Token', formatTokens(data.totalTokens))
     row(card, '平均速度', speedText(data.averageSpeed))
     row(card, '峰值速度', speedText(data.peakSpeed))
-    row(card, '最近速度', speedText(data.speed))
+    row(card, data.speedEstimated ? '最近速度（估算）' : '最近速度', speedText(data.speed))
     renderChart(card, data)
     const share = cacheShare(data)
     row(card, '最近请求缓存命中率', share === null ? '—' : percent(share, 1))
@@ -303,7 +303,11 @@
     row(details, '有效请求累计输入', formatTokens(cache?.input))
     row(details, '累计缓存复用', formatTokens(cache?.cached))
     append(details, 'p', 'meter-note', '累计命中率等于累计缓存复用量除以累计输入量，仅计入缓存数据完整且有效的请求。')
-    append(details, 'p', 'meter-note', '速度按已完成的助手消息正文计算，忽略生成不足 250 毫秒的消息。平均值按生成时长加权，峰值取单条消息的最高均速。消息和请求分别采样。')
+    if (data.speedEstimated) {
+      append(details, 'p', 'meter-note', '日志缺少消息 Token 数。最近速度按助手正文分词结果和生成时长估算，不计入平均值、峰值或趋势图。')
+    } else {
+      append(details, 'p', 'meter-note', '速度按已完成的助手消息正文计算，忽略生成不足 250 毫秒的消息。平均值按生成时长加权，峰值取单条消息的最高均速。消息和请求分别采样。')
+    }
   }
 
   function windowName(minutes) {
@@ -324,7 +328,7 @@
     append(heading, 'span', '', '账号额度')
     const refresh = append(heading, 'button', 'meter-refresh')
     refresh.type = 'button'
-    refresh.title = '重新读取本地额度记录'
+    refresh.title = data.remote ? '重新读取远程额度记录' : '重新读取本地额度记录'
     refresh.setAttribute('aria-label', refresh.title)
     const icon = svgElement(refresh, 'svg', { width: 15, height: 15, viewBox: '0 0 24 24' })
     svgElement(icon, 'path', {
@@ -337,7 +341,7 @@
     append(provider, 'strong', 'meter-provider', 'Codex')
     append(provider, 'span', 'meter-value', '剩余额度')
     if (!data.quotas.length) {
-      append(content, 'p', 'meter-note', '暂无可用的额度记录。')
+      append(content, 'p', 'meter-note', data.remote ? '当前远程会话暂无可用的额度记录。' : '暂无可用的额度记录。')
       return
     }
     const source = data.selected ? '本会话最近记录' : '本机最近记录'

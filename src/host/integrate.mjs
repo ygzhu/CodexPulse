@@ -1,3 +1,4 @@
+import { RemoteHosts } from './remote.mjs'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -66,12 +67,33 @@ export async function install(desktop, preferencesInput) {
   const composer = readResource('composer.js')
   const styles = [readResource('composer.css'), readResource('cards.css')]
   const pages = new Map()
+  function invalidate(hostId) {
+    for (const [session, page] of pages) {
+      if (!page.context) continue
+      const executionContextId = page.context
+      desktop.send('Runtime.callFunctionOn', {
+        executionContextId,
+        functionDeclaration: 'function (hostId) { globalThis.refreshMeterSource(hostId) }',
+        arguments: [{value: hostId}]
+      }, session).catch(error => {
+        if (pages.get(session)?.context === executionContextId) reportFailure(error, session)
+      })
+    }
+  }
+
+  const remote = new RemoteHosts({emit: message => desktop.emit('remote', message), invalidate})
+  await remote.command({action: 'machines'})
   let activeSession
   let preferences
   const settings = preferencesInput && createInterface({input: preferencesInput})
   settings?.on('line', line => {
     try {
-      preferences = JSON.parse(line)
+      const command = JSON.parse(line)
+      if (command.action) {
+        void remote.command(command)
+        return
+      }
+      preferences = command
     } catch {
       console.error('无法解析输入框设置。')
       return
@@ -98,14 +120,15 @@ export async function install(desktop, preferencesInput) {
     activeSession = undefined
     targets.clear()
     pages.clear()
+    remote.close()
     reader.close()
   })
 
   function reportUIState(state, thread) {
     // A stopped reader cannot serve another conversation in this process.
     if (reader.stopped) return
-    if (state === 'connected' && typeof thread === 'string' && threadPattern.test(thread)) {
-      desktop.emit('state', state, thread)
+    if (['connected', 'unavailable'].includes(state) && typeof thread === 'string' && threadPattern.test(thread)) {
+      desktop.emit('state', state, thread, remote.hostId(thread))
     } else {
       desktop.emit('state', state)
     }
@@ -189,12 +212,14 @@ export async function install(desktop, preferencesInput) {
     }
     if (name !== binding) return
     const loader = page.loader
-    const {thread, request, details} = JSON.parse(payload)
+    const {thread, request, details, speedDetails, action} = JSON.parse(payload)
     if (!Number.isSafeInteger(request)) return
     const valid = thread === null || (typeof thread === 'string' && threadPattern.test(thread))
     const data = valid
-      ? await reader.read(thread, {details: thread !== null && details === true})
-      : {error: '当前会话没有可用的本地用量记录。'}
+      ? await remote.snapshot(thread, {
+          details: details === true, speedDetails: speedDetails === true, action
+        }, () => reader.read(thread, {details: thread !== null && details === true}))
+      : {error: '当前会话没有可用的用量记录。'}
     if (pages.get(session) !== page || page.loader !== loader) return
     const result = await desktop.send('Runtime.callFunctionOn', {
       executionContextId,

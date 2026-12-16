@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.7.0) · 2026-12-16
+
+- Added per-host SSH approval through a native Mac dialog, with optional automatic updates, revocation and removal of the remote executable. The app bundles Linux x86_64 and aarch64 readers.
+- Added SSH source labels to the composer and a dashboard selector for the active conversation, the Mac or one authorized host. Remote history follows the host’s calendar. Remote quota data comes only from the active conversation.
+- Added an estimated recent speed for eligible remote messages when measured speeds are missing. Averages, peaks and charts continue to use measured samples.
+
 ## [0.6.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.6.0) · 2026-12-15
 
 - Moved conversation and dashboard statistics to a bundled Rust executable. The app no longer needs Python, Xcode Command Line Tools or a separate vocabulary file at runtime.

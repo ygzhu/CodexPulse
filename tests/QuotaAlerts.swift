@@ -2,7 +2,8 @@ import Foundation
 
 @main
 struct QuotaAlertTests {
-    static func main() {
+    @MainActor
+    static func main() async throws {
         let now = Date()
         let current = Int(now.timeIntervalSince1970)
         let hour = 3600
@@ -47,5 +48,55 @@ struct QuotaAlertTests {
         precondition(nextCycle.reserveNotification(in: defaults, now: now))
         precondition(!first.reserveNotification(in: defaults, now: now))
         print("Quota reminder eligibility and per-cycle notification checks passed")
+        try await verifyMachineSwitch()
+    }
+
+    @MainActor
+    private static func verifyMachineSwitch() async throws {
+        let first = "first-remote"
+        let second = "second-remote"
+        var oldQuery: CheckedContinuation<Void, Never>?
+        var requests: [String] = []
+        let monitor = UsageMonitor(readRemote: { host, _, thread, retry in
+            precondition(!retry)
+            requests.append(host)
+            if host == first {
+                precondition(thread == "active")
+                await withCheckedContinuation { oldQuery = $0 }
+            } else {
+                precondition(thread == nil)
+            }
+            return UsageSnapshot(buckets: [], models: [], sessions: 1, input: 0, output: 0,
+                                 cacheInput: 0, cached: 0, speed: nil, quotas: [],
+                                 source: "none", account: host, skipped: 0)
+        }, updateIndicator: { _ in })
+
+        func select(_ host: String, blocked: String? = nil) {
+            monitor.configure(visible: true, thread: host == first ? "active" : nil,
+                              refreshSeconds: 60, reminders: ReminderSettings(),
+                              hostId: host, blockedReason: blocked)
+        }
+        select(first)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while oldQuery == nil {
+            precondition(ContinuousClock.now < deadline, "Remote history did not start")
+            await Task.yield()
+        }
+        select(second)
+        oldQuery?.resume()
+        while monitor.loading {
+            precondition(ContinuousClock.now < deadline, "Remote history did not finish")
+            await Task.yield()
+        }
+        precondition(monitor.snapshot?.account == second)
+        precondition(requests == [first, second])
+        let denied = "未授权"
+        select(second, blocked: denied)
+        precondition(monitor.snapshot == nil && monitor.error == denied)
+        monitor.retry()
+        precondition(!monitor.loading && requests == [first, second])
+        monitor.configure(visible: false, thread: nil, refreshSeconds: 60, reminders: ReminderSettings(),
+                          hostId: second, blockedReason: denied)
+        print("Stale remote history and revocation checks passed")
     }
 }

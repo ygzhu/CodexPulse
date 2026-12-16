@@ -1,6 +1,6 @@
 [package]
 name = "pulse-core"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -17,3 +17,6 @@ tiktoken-rs = "=0.12.1"
 
 [profile.release]
 strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }

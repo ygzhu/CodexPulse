@@ -92,6 +92,34 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn("error", data)
         return data
 
+    def test_remote_reader_uses_custom_root_and_never_borrows_another_quota(self):
+        reset = int((NOW + timedelta(hours=1)).timestamp())
+        append(self.other, quota(NOW, reset, 95))
+        append(self.log, request(NOW, "response"))
+        remote_home = self.home / "remote"
+        env = {**os.environ, "HOME": str(remote_home), "TZ": "Asia/Shanghai"}
+        metrics = {"metrics": True, "thread": None}
+        history = {"history": True, "thread": "private-thread", "days": 0}
+        for root in (self.database.parent, self.home / "other codex root"):
+            if not root.exists():
+                root.mkdir()
+                (root / self.database.name).write_bytes(self.database.read_bytes())
+            result = subprocess.run(
+                [CORE, "remote-reader"], env={**env, "CODEX_HOME": str(root)},
+                input=json.dumps(metrics) + "\n" + json.dumps(history) + "\n",
+                text=True, capture_output=True, check=True, timeout=10,
+            )
+            handshake, current, dashboard = result.stdout.splitlines()
+            self.assertEqual(handshake, "PULSE/1 ready")
+            self.assertEqual(json.loads(current), {"quotas": []})
+            data = json.loads(dashboard)
+            self.assertEqual(data["source"], "none")
+            self.assertEqual(data["quotas"], [])
+            self.assertEqual(data["input"], 2000)
+            self.assertEqual(data["buckets"][0]["utcOffsetSeconds"], 8 * 3600)
+        cache = remote_home / ".cache/codex-pulse"
+        self.assertEqual(len(list(cache.glob("*/history.sqlite"))), 2)
+
     def test_ranges_use_request_time_and_valid_samples_across_user_threads(self):
         first = request(NOW, "initial")
         copied = request(NOW, "copied")

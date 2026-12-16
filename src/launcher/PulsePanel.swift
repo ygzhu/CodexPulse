@@ -136,21 +136,54 @@ struct PulseView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
             }
+            sourcePicker
             if let message = monitor.notificationError {
                 Text(message).foregroundStyle(.orange).padding(.horizontal)
             }
             if let error = monitor.error {
                 VStack(spacing: 10) {
                     Text(error).foregroundStyle(.secondary)
-                    Button("重新读取", action: monitor.retry)
+                    if let target = dashboardMachine, !target.canRead {
+                        if target.status == .busy {
+                            ProgressView().controlSize(.small)
+                        } else if target.canAuthorize {
+                            Button("授权并安装…") { launcher.confirmAuthorization(target) }
+                        }
+                    } else {
+                        Button("重新读取", action: monitor.retry)
+                    }
                 }.padding()
             } else if let snapshot = monitor.snapshot {
-                UsageView(snapshot: snapshot, days: $monitor.days, refresh: monitor.refresh)
+                UsageView(snapshot: snapshot, days: $monitor.days, refresh: monitor.refresh,
+                          remote: launcher.dashboardHostId != nil)
             } else {
-                ProgressView("正在读取本机用量…").controlSize(.small).padding(.vertical, 60)
+                ProgressView("正在读取用量…").controlSize(.small).padding(.vertical, 60)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var dashboardMachine: RemoteMachine? {
+        launcher.dashboardHostId.flatMap(launcher.machine)
+    }
+
+    private var sourcePicker: some View {
+        let current = launcher.currentHostId.flatMap(launcher.machine)
+        let name = current?.alias ?? (launcher.currentHostId == nil ? "本机" : "远程机器")
+        let currentLabel = launcher.controls.resolvingSource ? "正在识别" : name
+        return Picker("统计来源", selection: $launcher.source) {
+            Text("跟随会话 · " + currentLabel).tag(DashboardSource.current)
+            Text("本机").tag(DashboardSource.local)
+            ForEach(launcher.machines.filter(\.canRead)) { machine in
+                Text(verbatim: machine.alias).tag(DashboardSource.remote(machine.id))
+            }
+            if case let .remote(id) = launcher.source, dashboardMachine?.canRead != true {
+                Text((dashboardMachine?.alias ?? "远程机器") + " · 不可用").tag(DashboardSource.remote(id))
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
     }
 
     private var footer: some View {

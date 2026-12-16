@@ -32,6 +32,9 @@ struct PreferencesView: View {
                 option("速度仪表盘", isOn: $launcher.composer.session)
                 option("账号额度", isOn: $launcher.composer.quota)
             }
+            group("远程机器") {
+                RemotePreferences(launcher: launcher)
+            }
             group("额度提醒") {
                 option("低额度时突出显示菜单栏图标", isOn: $launcher.reminders.enabled)
                 if launcher.reminders.enabled {
@@ -81,6 +84,85 @@ struct PreferencesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
+
+private struct RemotePreferences: View {
+    @ObservedObject var launcher: Launcher
+    @State private var selectedId: String?
+
+    private var selected: RemoteMachine? {
+        selectedId.flatMap(launcher.machine)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Picker("SSH 主机", selection: Binding(
+                    get: { selected?.id },
+                    set: { selectedId = $0 }
+                )) {
+                    Text("选择一台机器").tag(String?.none)
+                    ForEach(launcher.machines) { machine in
+                        Text(verbatim: machine.alias).tag(Optional(machine.id))
+                    }
+                }
+                Button(action: launcher.refreshMachines) { Image(systemName: "arrow.clockwise") }
+                    .help("刷新远程机器列表")
+            }
+            if let machine = selected {
+                HStack(spacing: 7) {
+                    if machine.status == .busy { ProgressView().controlSize(.mini) }
+                    Text(machine.statusLabel).fontWeight(.medium)
+                    Spacer()
+                    if machine.canAuthorize {
+                        Button(machine.canRead ? "重新部署…" : "授权并安装…") {
+                            launcher.confirmAuthorization(machine)
+                        }
+                    }
+                    if machine.authorized || machine.status == .busy || machine.status == .changed {
+                        Button("撤销授权…") { launcher.confirmRevocation(machine) }
+                    }
+                }
+                if machine.canRead {
+                    Toggle("允许自动更新", isOn: Binding(
+                        get: { machine.autoUpdate },
+                        set: { launcher.setAutoUpdate($0, target: machine) }
+                    ))
+                    .disabled(machine.status == .busy)
+                }
+                if let message = machine.message {
+                    Text(verbatim: message)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if let error = launcher.machineError {
+                Text(verbatim: error).font(.caption).foregroundStyle(.orange)
+            } else {
+                Text(launcher.machines.isEmpty
+                     ? "请从 Codex Pulse 启动客户端，并在 Codex 中配置 SSH 机器。"
+                     : "选择一台已配置的 SSH 机器，确认后才会安装统计组件。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear {
+            selectedId = launcher.currentHostId
+            launcher.refreshMachines()
+        }
+    }
+}
+
+private extension RemoteMachine {
+    var statusLabel: String {
+        switch status {
+        case .ready: "已连接"
+        case .idle: authorized ? "已授权" : "尚未授权"
+        case .busy: "正在处理"
+        case .denied: "尚未授权"
+        case .error: "连接异常"
+        case .changed: removed == true ? "已移除" : "需要重新授权"
         }
     }
 }

@@ -1,4 +1,4 @@
-"""Collect the license files for the macOS dependencies resolved by Cargo."""
+"""Collect the license files for the macOS and Linux dependencies resolved by Cargo."""
 
 import json
 import shutil

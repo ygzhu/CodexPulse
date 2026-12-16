@@ -35,18 +35,23 @@ pub struct MessageSample {
     pub duration_ms: i64,
 }
 
-pub fn message_sample(payload: &Value) -> Option<MessageSample> {
-    let output = payload["content_token_count"].as_i64()?;
+pub fn message_duration_ms(payload: &Value) -> Option<i64> {
     let started = payload["started_at_ms"].as_i64()?;
     let at = payload["completed_at_ms"].as_i64()?;
-    if output < 0 || started < 0 || at < started {
+    if started < 0 || at < started {
         return None;
     }
     let duration_ms = at - started;
-    (duration_ms >= MIN_SPEED_SAMPLE_MS).then_some(MessageSample {
-        at,
-        output,
-        duration_ms,
+    (duration_ms >= MIN_SPEED_SAMPLE_MS).then_some(duration_ms)
+}
+
+pub fn message_sample(payload: &Value) -> Option<MessageSample> {
+    Some(MessageSample {
+        at: payload["completed_at_ms"].as_i64()?,
+        output: payload["content_token_count"]
+            .as_i64()
+            .filter(|value| *value >= 0)?,
+        duration_ms: message_duration_ms(payload)?,
     })
 }
 

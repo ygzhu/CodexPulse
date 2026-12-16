@@ -28,12 +28,11 @@ pub struct Sources {
     pub skipped: usize,
 }
 
-pub fn open(home: &Path) -> Result<Connection> {
-    let directory = home.join("Library/Caches/io.github.ygzhu.codex-pulse");
+pub fn open(directory: &Path) -> Result<Connection> {
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(&directory)?;
+        .create(directory)?;
     let cache = Connection::open(directory.join("history.sqlite"))?;
     cache.execute_batch(
         "
@@ -68,11 +67,8 @@ struct Rollout {
     user: Option<String>,
 }
 
-fn read_rollouts(home: &Path) -> Result<Vec<Rollout>> {
-    let index = Connection::open_with_flags(
-        home.join(".codex/state_5.sqlite"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
+fn read_rollouts(index_path: &Path) -> Result<Vec<Rollout>> {
+    let index = Connection::open_with_flags(index_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let owner_fields: i64 = index.query_row(
         "SELECT count(*) FROM pragma_table_info('threads')
          WHERE name IN ('creator_account_id', 'creator_user_id')",
@@ -118,13 +114,13 @@ fn owner_key(account: &str, user: &str) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(encoded)))
 }
 
-pub fn refresh(cache: &Connection, home: &Path, active: Option<&str>) -> Result<Sources> {
+pub fn refresh(cache: &Connection, index_path: &Path, active: Option<&str>) -> Result<Sources> {
     let mut sources = Sources::default();
     let mut statement = cache.prepare("SELECT thread FROM logs")?;
     let mut obsolete = statement
         .query_map([], |row| row.get::<_, ThreadKey>("thread"))?
         .collect::<rusqlite::Result<HashSet<_>>>()?;
-    for rollout in read_rollouts(home)? {
+    for rollout in read_rollouts(index_path)? {
         let key = Sha256::digest(&rollout.id).into();
         obsolete.remove(&key);
         if let Err(error) = index_log(cache, &rollout, &key) {

@@ -21,8 +21,11 @@ class PackagedReader:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
         )
 
-    def metrics(self, thread, *, details=True):
-        request = {"metrics": True, "thread": thread, "details": details}
+    def metrics(self, thread, *, details=True, speed_details=False):
+        request = {
+            "metrics": True, "thread": thread, "details": details,
+            "speedDetails": speed_details,
+        }
         print(json.dumps(request), file=self.process.stdin, flush=True)
         return json.loads(self.process.stdout.readline())
 
@@ -293,6 +296,27 @@ class ReaderTests(unittest.TestCase):
         resized["payload"]["info"]["model_context_window"] *= 2
         self.append(resized)
         self.assertIsNone(self.reader.metrics(THREAD_ID)["contextDelta"])
+
+    def test_speed_estimate_is_on_demand_and_never_enters_measured_statistics(self):
+        untokenized = completed_message(tokens=None, duration=500)
+        untokenized["payload"]["item"]["content"] = [{"type": "Text", "text": "Hello world"}]
+        self.append(untokenized)
+        summary = self.reader.metrics(THREAD_ID, details=False)
+        self.assertIsNone(summary["speed"])
+        detail = self.reader.metrics(THREAD_ID, details=False, speed_details=True)
+        self.assertTrue(detail["speedEstimated"])
+        self.assertEqual(detail["speed"], 4.0)
+        self.assertEqual(detail["speeds"], [])
+        self.assertIsNone(detail["averageSpeed"])
+        self.assertIsNone(detail["peakSpeed"])
+        self.assertNotIn("Hello world", json.dumps(detail))
+        self.assertEqual(self.reader.metrics(THREAD_ID, details=False), summary)
+
+        self.append(completed_message(tokens=10, duration=500))
+        measured = self.reader.metrics(THREAD_ID, details=False, speed_details=True)
+        self.assertEqual(measured["speed"], 20.0)
+        self.assertNotIn("speedEstimated", measured)
+        self.assertEqual(measured["averageSpeed"], 20.0)
 
     def test_speed_ignores_missing_timing_and_tool_calls(self):
         unmeasured = completed_message()

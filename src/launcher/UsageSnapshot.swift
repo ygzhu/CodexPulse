@@ -5,6 +5,7 @@ struct UsageBucket: Decodable, Sendable, Equatable {
     let input: Int
     let output: Int
     let cached: Int?
+    let utcOffsetSeconds: Int?
 }
 
 struct UsageModel: Decodable, Sendable, Equatable {

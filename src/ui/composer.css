@@ -91,3 +91,58 @@ svg { display: block }
 .tabs { display: flex; gap: 4px; padding: 10px 12px 0 }
 .tabs button { flex: 1; width: auto; font-size: 12px }
 .notice { margin: 0; padding: 16px; color: var(--meter-subtle) }
+.remote-source {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 13px;
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--meter-line);
+  font-size: 12px;
+}
+.remote-source span {
+  color: var(--accent);
+  background: var(--tint);
+  font-size: 10px;
+  font-weight: 650;
+  border-radius: 5px;
+  padding: 2px 5px;
+}
+.remote-source strong {
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-notice {
+  padding: 11px 13px 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.remote-notice p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--meter-subtle);
+}
+.remote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 13px;
+}
+.remote-actions button {
+  cursor: pointer;
+  width: auto;
+  height: auto;
+  min-height: 28px;
+  padding: 5px 10px;
+  background: var(--meter-fill);
+  color: var(--meter-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.remote-actions .primary { background: #1766de; color: white }
+.remote-actions button:hover { filter: brightness(.92) }

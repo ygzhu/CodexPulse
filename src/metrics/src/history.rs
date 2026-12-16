@@ -1,14 +1,14 @@
 //! Aggregate local main conversations for a single dashboard refresh.
 mod cache;
 
+use crate::{Source, Storage};
 use anyhow::Result;
 use cache::{Sources, ThreadKey};
-use chrono::Local;
+use chrono::{Local, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 const MAX_QUOTA_POINTS: usize = 60;
 
@@ -70,12 +70,18 @@ struct Reading {
     at: i64,
 }
 
-fn add_quotas(cache: &Connection, sources: Sources, result: &mut Value) -> Result<()> {
+fn add_quotas(
+    cache: &Connection,
+    sources: Sources,
+    scope: &Source,
+    result: &mut Value,
+) -> Result<()> {
     // All windows must belong to the same snapshot. Never combine accounts.
     let latest = cache
         .query_row(
-            "SELECT thread, at FROM quotas ORDER BY thread = ? DESC, at DESC LIMIT 1",
-            [sources.current],
+            "SELECT thread, at FROM quotas WHERE thread = ?1 OR ?2
+             ORDER BY thread = ?1 DESC, at DESC LIMIT 1",
+            params![sources.current, matches!(scope, Source::Local)],
             |row| {
                 Ok(Reading {
                     thread: row.get("thread")?,
@@ -120,7 +126,7 @@ fn add_quotas(cache: &Connection, sources: Sources, result: &mut Value) -> Resul
     Ok(())
 }
 
-fn summarize(cache: &Connection, days: i64, now: i64) -> Result<Value> {
+fn summarize(cache: &Connection, days: i64, now: i64, source: &Source) -> Result<Value> {
     // Apply calendar offsets before converting local midnight to UTC, including DST changes.
     let start: i64 = if days == 0 {
         0
@@ -160,12 +166,19 @@ fn summarize(cache: &Connection, days: i64, now: i64) -> Result<Value> {
     )?;
     let series = buckets
         .query_map([start, now, days], |row| {
-            Ok(json!({
-                "at": row.get::<_, i64>("start")?,
+            let start = row.get::<_, i64>("start")?;
+            let mut bucket = json!({
+                "at": start,
                 "input": row.get::<_, i64>("input")?,
                 "output": row.get::<_, i64>("output")?,
                 "cached": row.get::<_, Option<i64>>("cached")?
-            }))
+            });
+            if matches!(source, Source::Remote) {
+                if let Some(date) = Local.timestamp_opt(start, 0).single() {
+                    bucket["utcOffsetSeconds"] = json!(date.offset().local_minus_utc());
+                }
+            }
+            Ok(bucket)
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut models = cache.prepare(
@@ -191,7 +204,7 @@ fn summarize(cache: &Connection, days: i64, now: i64) -> Result<Value> {
     Ok(result)
 }
 
-pub fn snapshot(home: &Path, request: &Value) -> Result<Value> {
+pub fn snapshot(storage: &Storage, request: &Value) -> Result<Value> {
     let Some(days @ (0 | 1 | 7 | 30)) = request["days"].as_i64() else {
         return Ok(json!({"error": "不支持此统计范围。"}));
     };
@@ -201,11 +214,11 @@ pub fn snapshot(home: &Path, request: &Value) -> Result<Value> {
         _ => return Ok(json!({"error": "无效的会话 ID。"})),
     };
     let now = Local::now().timestamp();
-    let mut cache = cache::open(home)?;
+    let mut cache = cache::open(&storage.cache)?;
     let transaction = cache.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let sources = cache::refresh(&transaction, home, thread)?;
-    let mut result = summarize(&transaction, days, now)?;
-    add_quotas(&transaction, sources, &mut result)?;
+    let sources = cache::refresh(&transaction, &storage.index, thread)?;
+    let mut result = summarize(&transaction, days, now, &storage.source)?;
+    add_quotas(&transaction, sources, &storage.source, &mut result)?;
     transaction.commit()?;
     Ok(result)
 }

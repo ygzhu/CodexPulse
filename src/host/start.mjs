@@ -6,12 +6,15 @@ process.stdout.on('error', error => {
   if (error.code !== 'EPIPE') console.error(error.message)
 })
 
-function reportState(state, thread) {
-  if (process.stdout.destroyed) return
-  const message = {state}
+function send(message) {
+  if (!process.stdout.destroyed) process.stdout.write(JSON.stringify(message) + '\n')
+}
+
+function reportState(state, thread, hostId) {
+  const message = {state, hostId}
   if (state === 'started') message.pid = desktop.app.pid
   if (state === 'connected') message.thread = thread
-  process.stdout.write(JSON.stringify(message) + '\n')
+  send(message)
 }
 
 function failed(error) {
@@ -23,6 +26,7 @@ function failed(error) {
 const desktop = new Desktop(process.env.CODEX_ELECTRON_USER_DATA_PATH)
 desktop.on('error', failed)
 desktop.on('state', reportState)
+desktop.on('remote', send)
 desktop.once('disconnect', () => {
   desktop.off('state', reportState)
   reportState('disconnected')

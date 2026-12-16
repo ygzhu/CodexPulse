@@ -80,6 +80,9 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
   element('style', popover).textContent = cardsCSS
   const scroll = element('div', popover, 'scroll')
   const tabs = element('div', scroll, 'tabs')
+  const source = element('div', scroll, 'remote-source')
+  element('span', source).textContent = 'SSH'
+  const alias = element('strong', source)
   const content = element('div', scroll)
   for (const [kind, text] of Object.entries(labels)) {
     const tab = element('button', tabs)
@@ -113,14 +116,62 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     panel.style.bottom = below ? 'auto' : innerHeight - rect.top + 12 + 'px'
   }
 
+  function remoteUnavailable(data) {
+    return data.remote && data.remote.status !== 'ready'
+  }
+
+  function drawRemoteNotice(mount) {
+    const {remote, error} = mount.data
+    const message = remote.message || error
+    content.replaceChildren()
+    const notice = element('section', content, 'remote-notice')
+    if (remote.status === 'busy' || remote.status === 'idle') {
+      element('p', notice).textContent = message || '正在连接远程机器…'
+      return
+    }
+
+    const needsApproval = !remote.authorized || remote.status === 'changed'
+    const heading = element('strong', notice)
+    if (needsApproval) {
+      heading.textContent = remote.status === 'changed' ? '需要重新授权' : '启用远程统计'
+      if (remote.status !== 'denied' && message) element('p', notice).textContent = message
+      element('p', notice).textContent = '确认后将在这台机器上安装统计组件，读取 Codex 会话日志并缓存统计结果。聊天正文保留在远端。'
+    } else {
+      heading.textContent = '远程统计不可用'
+      if (message) element('p', notice).textContent = message
+      element('p', notice).textContent = '可在 Codex Pulse 偏好设置中管理此机器。'
+    }
+    const actions = element('div', notice, 'remote-actions')
+    if (needsApproval) {
+      const cancel = element('button', actions)
+      cancel.type = 'button'
+      cancel.textContent = '暂不启用'
+      cancel.onclick = hide
+    }
+    const button = element('button', actions, 'primary')
+    button.type = 'button'
+    button.textContent = needsApproval ? '授权并安装…' : '重试'
+    button.onclick = event => {
+      if (!event.isTrusted || active?.mount !== mount || !button.isConnected) return
+      if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return
+      // The native app confirms the host and grants access. The page supplies only the thread.
+      refresh(mount, needsApproval ? 'requestAuthorization' : 'retry')
+    }
+  }
+
   function draw() {
     const {mount, kind} = active
     const data = mount.data
+    source.hidden = !data?.remote
+    alias.textContent = data?.remote?.alias || ''
+    alias.title = alias.textContent
     let message
     if (!mount.thread && kind !== 'quota') message = '发送第一条消息后，这里会显示' + labels[kind] + '。'
-    else if (!data) message = '正在读取本地用量…'
+    else if (!data) message = '正在读取用量…'
     else if (data.error) message = data.error
-    if (message) {
+    if (data && remoteUnavailable(data)) {
+      drawRemoteNotice(mount)
+    } else if (message) {
       content.replaceChildren()
       element('p', content, 'notice').textContent = message
     } else {
@@ -137,6 +188,8 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     active = null
     reportStatus()
     panel.hidden = true
+    alias.textContent = ''
+    alias.title = ''
     content.replaceChildren()
   }
 
@@ -202,7 +255,7 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     if (!mount.host.hidden && !mount.host.offsetWidth) return 'waiting'
     if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return 'waiting'
     if (!mount.data) return 'reading'
-    if (mount.data.error) return 'unavailable'
+    if (mount.data.error || remoteUnavailable(mount.data)) return 'unavailable'
     return 'connected'
   }
 
@@ -210,46 +263,69 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     if (!globalThis.reportMeterStatus) return
     const mount = currentMount()
     const state = connectionState(mount)
-    const thread = state === 'connected' ? mount.thread : undefined
+    const thread = state === 'connected' || state === 'unavailable' ? mount.thread : undefined
     const status = JSON.stringify({state, focused: document.hasFocus(), thread})
     if (status === lastStatus) return
     lastStatus = status
     globalThis.reportMeterStatus(status)
   }
 
-  function showingContext(mount) {
-    return active?.mount === mount && active.kind === 'context'
+  function showing(mount, kind) {
+    return active?.mount === mount && active.kind === kind
   }
 
-  function refresh(mount) {
-    if (mount.pending) return
-    if (!mount.thread && (active?.mount !== mount || active.kind !== 'quota')) return
+  function refresh(mount, action) {
+    if (mount.pending) {
+      // A user action supersedes a pending poll but never duplicates another action.
+      if (!action || requests.get(mount.pending).action) return
+      requests.delete(mount.pending)
+    }
+    if (!mount.thread && !showing(mount, 'quota')) return
     const request = ++sequence
     mount.pending = request
-    const details = showingContext(mount)
-    requests.set(request, {mount, details})
-    globalThis.requestMeterSnapshot(JSON.stringify({thread: mount.thread, request, details}))
+    const details = showing(mount, 'context')
+    const speedDetails = showing(mount, 'session')
+    requests.set(request, {mount, details, speedDetails, action})
+    globalThis.requestMeterSnapshot(JSON.stringify({thread: mount.thread, request, details, speedDetails, action}))
+  }
+
+  globalThis.refreshMeterSource = hostId => {
+    const current = currentMount()
+    for (const mount of mounts.values()) {
+      if (!mount.thread || (hostId && mount.data?.remote?.id !== hostId)) continue
+      requests.delete(mount.pending)
+      mount.pending = null
+      mount.data = null
+      updateArc(mount)
+      if (active?.mount === mount) draw()
+      // A native consent dialog takes focus. Refresh the selected thread
+      // even if the user stays in the menu bar after confirming.
+      if (mount === current && !document.hidden) refresh(mount)
+    }
+    reportStatus()
   }
 
   globalThis.receiveMeterSnapshot = (request, data) => {
     const pending = requests.get(request)
     if (!pending) return
-    const {mount, details} = pending
+    const {mount, details, speedDetails} = pending
     requests.delete(request)
     mount.pending = null
     if (!mount.host.isConnected) return
     if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return
-    if (!data.error && (data.selected || null) !== mount.thread) return
+    const available = !data.error && !remoteUnavailable(data)
+    if (available && (data.selected || null) !== mount.thread) return
     mount.receivedAt = performance.now()
-    const showingQuota = active?.mount === mount && active.kind === 'quota'
-    if (showingQuota || JSON.stringify(data) !== JSON.stringify(mount.data)) {
+    if (showing(mount, 'quota') || JSON.stringify(data) !== JSON.stringify(mount.data)) {
       mount.data = data
       updateArc(mount)
       if (active?.mount === mount) draw()
       reportStatus()
     }
-    // Context can open while a summary is pending, even when that summary hasn't changed.
-    if (!details && !data.error && showingContext(mount)) refresh(mount)
+    // A different card can open while a request is pending, even if the summary is unchanged.
+    if (!available) return
+    if (!details && showing(mount, 'context')) refresh(mount)
+    if (data.remote && !speedDetails && showing(mount, 'session')) refresh(mount)
   }
 
   function updateArc(mount) {

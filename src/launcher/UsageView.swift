@@ -21,6 +21,7 @@ struct UsageView: View {
     let snapshot: UsageSnapshot
     @Binding var days: Int
     let refresh: () -> Void
+    let remote: Bool
     @State private var showsModels = false
     @State private var showsQuotaTrends = false
 
@@ -28,7 +29,7 @@ struct UsageView: View {
         VStack(alignment: .leading, spacing: 8) {
             quotaCard
             HStack {
-                Text("本机用量").font(.headline)
+                Text(remote ? "远程用量" : "本机用量").font(.headline)
                 Spacer()
                 Picker("统计时段", selection: $days) {
                     Text("今日").tag(1)
@@ -61,12 +62,14 @@ struct UsageView: View {
                     .usageTile()
             }
             if !snapshot.models.isEmpty { models }
-            Text("汇总本机各账号的主会话，含归档。缓存复用已计入输入量。")
+            Text(remote
+                 ? "按远程机器的时区汇总各账号的主会话，含归档。缓存复用已计入输入量。"
+                 : "汇总本机各账号的主会话，含归档。缓存复用已计入输入量。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if snapshot.skipped > 0 {
-                Label("有 \(snapshot.skipped) 份本机日志不可用，统计仅含可读取的记录。", systemImage: "info.circle")
+                Label("有 \(snapshot.skipped) 份日志不可用，统计仅含可读取的记录。", systemImage: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -126,18 +129,18 @@ struct UsageView: View {
                 .help("查看额度变化和消耗速度")
                 Spacer(minLength: 0)
                 if let latest = snapshot.quotas.first {
-                    Text(verified ? "当前会话" : "本机记录 · 账号未确认").foregroundStyle(.secondary)
+                    Text(verified ? "当前会话" : "日志记录 · 账号未确认").foregroundStyle(.secondary)
                     Text(sampleTime(latest.at)).foregroundStyle(.secondary)
                 }
                 Button(action: refresh) {
                     Image(systemName: "arrow.clockwise").font(.body).frame(width: 18, height: 18)
                 }
                 .buttonStyle(.borderless)
-                .help("重新读取本机用量")
+                .help("重新读取用量")
             }
             .font(.caption)
             if snapshot.quotas.isEmpty {
-                Text("暂未找到本机额度记录。").font(.callout).foregroundStyle(.secondary)
+                Text("暂未找到可用的额度记录。").font(.callout).foregroundStyle(.secondary)
             } else {
                 // Staleness and daily budgets age even when the log has no new records.
                 TimelineView(.everyMinute) { _ in
@@ -307,9 +310,12 @@ private struct UsageTrend: View {
     let days: Int
     @State private var hovered: Int?
 
-    private func label(_ time: Int) -> String {
-        let date = Date(timeIntervalSince1970: Double(time))
-        let style = Date.FormatStyle().locale(Locale(identifier: "zh_CN"))
+    private func label(_ bucket: UsageBucket) -> String {
+        let date = Date(timeIntervalSince1970: Double(bucket.at))
+        var style = Date.FormatStyle().locale(Locale(identifier: "zh_CN"))
+        if let offset = bucket.utcOffsetSeconds, let zone = TimeZone(secondsFromGMT: offset) {
+            style.timeZone = zone
+        }
         switch days {
         case 1: return date.formatted(style.hour().minute())
         case 0: return date.formatted(style.year().month())
@@ -324,9 +330,9 @@ private struct UsageTrend: View {
                 Text("Token 消耗趋势").font(.headline)
                 Spacer()
                 if let selection {
-                    Text(label(selection.at))
+                    Text(label(selection))
                 } else if let first = buckets.first, let last = buckets.last {
-                    Text(first.at == last.at ? label(first.at) : label(first.at) + " – " + label(last.at))
+                    Text(first.at == last.at ? label(first) : label(first) + " – " + label(last))
                 }
             }
             .font(.caption)
