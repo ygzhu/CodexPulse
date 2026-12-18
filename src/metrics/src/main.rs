@@ -106,7 +106,9 @@ fn serve(storage: &Storage) -> io::Result<()> {
             },
         };
         respond(&line, |query| {
-            if query["history"] == true {
+            if query["analytics"] == true {
+                history::analytics::read_source(storage, query)
+            } else if query["history"] == true {
                 history::snapshot(storage, query)
             } else {
                 reader.query(storage, query)
@@ -134,6 +136,16 @@ fn main() -> io::Result<()> {
             serve(&storage)
         }
         Some("reader") => serve(&storage),
+        #[cfg(target_os = "macos")]
+        Some("analysis") => {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line)?;
+            respond(&line, |range| {
+                history::analytics::collect(range, &[String::new()], |_, query| {
+                    history::analytics::read_source(&storage, query)
+                })
+            })
+        }
         Some("history") => {
             let mut line = String::new();
             io::stdin().read_line(&mut line)?;

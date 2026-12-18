@@ -1,7 +1,8 @@
 //! The statistics worker serializes local authorization commands and queries.
 //! Only the native stdin channel can approve a new destination or change its update policy.
+mod analysis;
 mod cache;
-mod catalog;
+pub(crate) mod catalog;
 mod commands;
 mod ssh;
 #[cfg(test)]
@@ -383,6 +384,13 @@ impl RemoteHosts {
     pub fn command(&mut self, command: Value) {
         let action = command["action"].as_str().unwrap_or_default();
         let id = command["hostId"].as_str().unwrap_or_default();
+        if action == "analysis" {
+            return self.analyze(&command);
+        }
+        if action == "cancelAnalysis" {
+            // The running request observes cancellation in the command queue.
+            return;
+        }
         if action == "history" {
             let mut event = json!({"event":"history", "request":command["request"]});
             if let Err(error) = self.history(id, &command, &mut event) {

@@ -72,6 +72,12 @@ Check that `/Applications/ChatGPT.app/Contents/MacOS/ChatGPT` exists. Check that
 
 检查 `/Applications/ChatGPT.app/Contents/MacOS/ChatGPT` 是否存在。检查应用包内是否有 `Contents/Resources/bin/pulse-core`。若 macOS 无法验证下载的应用，请从源码构建。
 
-For v0.8.1, check Xcode Command Line Tools and the output of `rustup show`. On the Mac, run `./scripts/prepare.sh` with access to Rust distribution servers, the Cargo registry and ziglang.org. Resolve download or checksum failures before running `./scripts/check.sh`. The resulting app includes `Contents/Resources/bin/pulse-core` and its vocabulary. Python and the developer tools are no longer runtime dependencies.
+For v0.9.0, check Xcode Command Line Tools and the output of `rustup show`. On the Mac, run `./scripts/prepare.sh` with access to Rust distribution servers, the Cargo registry and ziglang.org. Resolve download or checksum failures before running `./scripts/check.sh`. The resulting app includes `Contents/Resources/bin/pulse-core` and its vocabulary. Python and the developer tools are no longer runtime dependencies.
 
-构建 v0.8.1 时，请检查 Xcode 命令行工具和 `rustup show` 的输出。在 Mac 上运行 `./scripts/prepare.sh` 时需要访问 Rust 下载站、Cargo 仓库和 ziglang.org。解决下载或校验错误后，再运行 `./scripts/check.sh`。生成的应用内置 `Contents/Resources/bin/pulse-core` 和词表，运行时无需 Python 或开发工具。
+构建 v0.9.0 时，请检查 Xcode 命令行工具和 `rustup show` 的输出。在 Mac 上运行 `./scripts/prepare.sh` 时需要访问 Rust 下载站、Cargo 仓库和 ziglang.org。解决下载或校验错误后，再运行 `./scripts/check.sh`。生成的应用内置 `Contents/Resources/bin/pulse-core` 和词表，运行时无需 Python 或开发工具。
+
+## A machine or model is missing in Analytics
+
+Hover over the excluded count to identify missing machines. Use the menu bar panel to resume or reconnect an approved host. If remote updates are disabled, approve the current reader before refreshing Analytics with ⌘R. A host can also be omitted if its index changes between pages. The menu bar may still show a dated offline summary. Analytics only combines live results. The first read after upgrading can take longer while each machine rebuilds its own index.
+
+Missing speed or latency means the log did not provide a usable sample for that model. The dashboard uses each host’s time zone, while Analytics uses the Mac’s time zone across all sources. This can shift records between days.

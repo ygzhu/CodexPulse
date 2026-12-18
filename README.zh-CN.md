@@ -8,23 +8,29 @@ Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面�
 
 *这段 [16 秒演示](docs/images/zh-CN/hover.gif) 使用模拟数据。另有[英文演示](docs/images/en/hover.gif)。*
 
-**双语版预览** · 在「偏好设置 → 语言 / Language」中选择简体中文或 English，菜单栏和输入框卡片会立即切换，并记住你的选择。已发布的 v0.8.1 安装包仍为简体中文界面。
+**界面语言** · 在「偏好设置 → 语言 / Language」中选择简体中文或 English，详细统计窗口、菜单栏和输入框卡片会立即切换，应用会记住你的选择。
+
+## 详细统计
+
+点击菜单栏面板中的「详细统计」，默认查看本机。选择已授权的 Linux 主机或「全部机器」时，应用会通过 SSH 按需读取。已停用或无法连接的机器不计入合计，窗口底部会标明缺失情况。重新连接后按 ⌘R 刷新。
+
+按 Mac 时区查看今日、近 7 天、近 30 天或最多 366 天的自定义时段。点击项目可查看趋势和模型分布。「模型分析」在有样本时显示缓存命中率、输出速度和首 Token 延迟。「使用热力图」覆盖近 52 周。Token 统一使用 K（1K = 1,000）。升级后首次读取会根据可用日志重建本机索引。
 
 ## 安装与启动
 
 需要 Apple Silicon、macOS 14 或更高版本，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。桌面端升级可能改变界面结构和本地日志格式。
 
-**当前下载版为 [v0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1)**，支持本机统计和[远程 Linux 统计](#远程-linux-统计)，运行时无需 Node.js、Python 或 Xcode 命令行工具。
+**当前下载版为 [v0.9.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.9.0)**，支持本机统计和[远程 Linux 统计](#远程-linux-统计)，运行时无需 Node.js、Python 或 Xcode 命令行工具。
 
 ### 下载已发布的 Apple Silicon 版本
 
-v0.8.1 已在 macOS 15.5 上使用 ChatGPT 26.1212.21740 的独立配置测试启动与连接。
+v0.9.0 已在 macOS 15.5 上使用 ChatGPT 26.1212.21740 的独立配置测试启动与连接。
 
-从 [v0.8.1 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.8.1-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
+从 [v0.9.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.9.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.9.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
 
 ### 从源码构建
 
-构建 **v0.8.1** 源码版需要 Xcode 命令行工具和通过 `rustup` 安装的 Rust 稳定版。检查脚本使用系统自带的 JavaScriptCore 验证输入框脚本。在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
+构建 **v0.9.0** 源码版需要 Xcode 命令行工具和通过 `rustup` 安装的 Rust 稳定版。检查脚本使用系统自带的 JavaScriptCore 验证输入框脚本。在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
 
 ```sh
 ./scripts/prepare.sh

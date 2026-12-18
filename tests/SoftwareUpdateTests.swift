@@ -20,6 +20,20 @@ struct SoftwareUpdateTests {
             try expectRejection { _ = try PulseRelease(version: value) }
         }
 
+        let changelog = """
+        ## [0.10.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.10.1)
+        - Newer release
+        ## [0.10.0](\(minor.page)) · 2026-12-18
+
+        - First change
+        - Second change
+        ## [0.9.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.9.0)
+        - Older release
+        """
+        precondition(minor.changelogNotes(changelog) == "- First change\n- Second change")
+        precondition(minor.changelogNotes("## [0.10.0](https://example.invalid)\n- Wrong tag") == nil)
+        precondition(minor.changelogNotes("## [0.10.0](\(minor.page))") == nil)
+
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try manager.createDirectory(at: directory, withIntermediateDirectories: false)

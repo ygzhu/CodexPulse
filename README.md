@@ -8,23 +8,29 @@ See context usage, output speed, cache hits and remaining quota without leaving 
 
 *This [16-second preview](docs/images/en/hover.gif) uses sample data. [View the Chinese demo](docs/images/zh-CN/hover.gif).*
 
-**Language preview** · The bilingual build lets you switch between English and Simplified Chinese in **Preferences → Language**. It remembers your choice and updates the menu bar and composer cards immediately. The published v0.8.1 download still uses Simplified Chinese. [See the Chinese controls](README.zh-CN.md).
+**Language** · Switch between English and Simplified Chinese in **Preferences → Language**. The app remembers your choice and updates Analytics, the menu bar and composer cards immediately. [See the Chinese controls](README.zh-CN.md).
+
+## Analytics
+
+Select **Analytics** in the menu bar panel. The window opens on **This Mac**. Choose an authorized Linux host or **All machines** to request live usage over SSH. Paused and unavailable machines stay out of totals. Check the footer for omissions, then use **Refresh** (⌘R) after reconnecting.
+
+Compare today, 7 days, 30 days or a custom range of up to 366 days in the Mac’s time zone. Open a project to see its trend and model mix. **Models** shows cache hit rate, generation speed and time to first token when samples are available. **Activity** covers the last 52 weeks. Token counts use K (1K = 1,000). The first read rebuilds the local index from available logs.
 
 ## Try it
 
 Codex Pulse is an independent launcher. It requires Apple Silicon, macOS 14 or later and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. Desktop updates can change the UI structure and local log formats.
 
-**[v0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1) is the current download.** It supports local conversations and [remote Linux hosts](#remote-linux-hosts). The app runs without Node.js, Python or Xcode Command Line Tools.
+**[v0.9.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.9.0) is the current download.** It supports local conversations and [remote Linux hosts](#remote-linux-hosts). The app runs without Node.js, Python or Xcode Command Line Tools.
 
 ### Download for Apple Silicon
 
-For v0.8.1, launch and connection tests used an isolated profile on macOS 15.5 with ChatGPT 26.1212.21740.
+For v0.9.0, launch and connection tests used an isolated profile on macOS 15.5 with ChatGPT 26.1212.21740.
 
-Download the app ZIP and its `.sha256` file from [v0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.8.1-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
+Download the app ZIP and its `.sha256` file from [v0.9.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.9.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.9.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
 ### Build from source
 
-To build **v0.8.1** from source, install Xcode Command Line Tools and stable Rust through `rustup`. Swift checks the composer scripts using JavaScriptCore. Get the source via **Code → Download ZIP** or clone this repository. Run these commands from the project root.
+To build **v0.9.0** from source, install Xcode Command Line Tools and stable Rust through `rustup`. Swift checks the composer scripts using JavaScriptCore. Get the source via **Code → Download ZIP** or clone this repository. Run these commands from the project root.
 
 ```sh
 ./scripts/prepare.sh

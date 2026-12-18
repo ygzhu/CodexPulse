@@ -50,6 +50,31 @@ impl NativeCommands {
         self.0.lock().unwrap().pop_front().flatten()
     }
 
+    // An aggregate can cover several grants. Do not deliver even a partial
+    // result after the user has withdrawn one of the requested permissions.
+    pub(super) fn analysis_permission(
+        &self,
+        request: &Value,
+        targets: &std::collections::BTreeMap<String, String>,
+    ) -> Option<MutexGuard<'_, VecDeque<Option<Value>>>> {
+        let queue = self.0.lock().unwrap();
+        for command in queue.iter().flatten() {
+            if command["action"] == "cancelAnalysis" && command["request"] == *request {
+                return None;
+            }
+            if revokes(command) {
+                let id = command["hostId"].as_str()?;
+                if targets
+                    .get(id)
+                    .is_some_and(|alias| command["alias"] == *alias)
+                {
+                    return None;
+                }
+            }
+        }
+        Some(queue)
+    }
+
     // Hold the lock across the last grant write / reply send so that a revoke
     // accepted before it cannot be overtaken by a stale result.
     pub(super) fn permission(

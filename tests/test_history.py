@@ -92,6 +92,62 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn("error", data)
         return data
 
+    def test_model_samples_follow_turns_and_late_conflicts(self):
+        completed_at = int(NOW.timestamp())
+        turn = "private-turn"
+        reply = message("private-message", output=120, duration=2000)
+        reply["payload"]["turn_id"] = turn
+        completion = {
+            "type": "event_msg",
+            "payload": {
+                "type": "task_complete", "turn_id": turn, "completed_at": completed_at,
+                "time_to_first_token_ms": 940, "last_agent_message": "private-body",
+            },
+        }
+        first = request(NOW, "private-response", model="first")
+        first["payload"]["turn_id"] = turn
+        second = request(NOW, "other-response", model="second")
+        second["payload"]["turn_id"] = turn
+        # A replayed completion should count once. The same turn ID in another
+        # conversation must not affect which model produced these measurements.
+        append(self.log, reply, completion, completion)
+        append(self.other, second)
+        self.assertEqual(self.snapshot()["speed"], 60)
+
+        def analysis():
+            start = completed_at
+            end = start + 1
+            query = {
+                "previousStart": start - 1, "start": start, "end": end,
+                "boundaries": [start, end], "salt": hashlib.sha256(b"example").hexdigest(),
+            }
+            result = subprocess.run(
+                [CORE, "analysis"], input=json.dumps(query) + "\n",
+                text=True, capture_output=True, check=True, env={**os.environ, "HOME": str(self.home)},
+            )
+            self.assertNotIn("private-", result.stdout)
+            data = json.loads(result.stdout)
+            self.assertNotIn("error", data)
+            self.assertEqual(data["current"]["samples"], 1)
+            self.assertEqual(data["current"]["speed"], 60)
+            self.assertEqual(data["current"]["ttftSamples"], 1)
+            self.assertEqual(data["current"]["ttftMs"], 940)
+            return {model["name"]: model["totals"] for model in data["models"]}
+
+        append(self.log, first, reply)
+        models = analysis()
+        self.assertEqual(models["first"]["speed"], 60)
+        self.assertEqual(models["first"]["ttftMs"], 940)
+        self.assertIsNone(models["second"]["speed"])
+        self.assertIsNone(models["second"]["ttftMs"])
+
+        append(self.log, second)
+        for totals in analysis().values():
+            self.assertIsNone(totals["speed"])
+            self.assertIsNone(totals["ttftMs"])
+        cache = self.home / "Library/Caches/io.github.ygzhu.codex-pulse/history.sqlite"
+        self.assertNotIn(b"private-", cache.read_bytes())
+
     def test_remote_reader_uses_custom_root_and_never_borrows_another_quota(self):
         reset = int((NOW + timedelta(hours=1)).timestamp())
         append(self.other, quota(NOW, reset, 95))

@@ -2,8 +2,24 @@ import Foundation
 
 @main
 struct QuotaAlertTests {
+    private static func checkLanguagePreferences() throws {
+        let legacy = Data(#"{"context":false,"session":true,"quota":true,"theme":"dark","refreshSeconds":15}"#.utf8)
+        let decoder = JSONDecoder()
+        var settings = try decoder.decode(ComposerSettings.self, from: legacy)
+        precondition(settings.selectedLanguage == .chinese)
+        settings.selectedLanguage = .english
+        let saved = try JSONEncoder().encode(settings)
+        let restored = try decoder.decode(ComposerSettings.self, from: saved)
+        precondition(restored.language == "en")
+        precondition(!restored.context && restored.session && restored.quota)
+        precondition(restored.theme == "dark" && restored.refreshSeconds == 15)
+        precondition(restored.coreMessages == nil)
+        print("Legacy preferences and language persistence passed")
+    }
+
     @MainActor
     static func main() async throws {
+        try checkLanguagePreferences()
         let now = Date()
         let current = Int(now.timeIntervalSince1970)
         let hour = 3600

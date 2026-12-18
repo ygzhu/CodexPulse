@@ -1,5 +1,14 @@
 import Foundation
 
+extension AppLanguage {
+    func historyMessage(_ message: String) -> String {
+        if let issue = HistoryIssue(rawValue: message) {
+            return text(issue.rawValue, issue.english)
+        }
+        return localizedCoreMessage(message, language: rawValue)
+    }
+}
+
 struct RemoteMachine: Decodable, Identifiable, Equatable {
     enum Status: String, Decodable {
         case ready, idle, busy, denied, error, changed, offline, auth, disabled, deployment
@@ -29,7 +38,7 @@ struct RemoteMachine: Decodable, Identifiable, Equatable {
 struct HostCommand: Encodable {
     enum Action: String, Encodable {
         case machines, authorize, revoke, uninstall, autoUpdate, history
-        case test, disable, enable, forget
+        case test, disable, enable, forget, analysis, cancelAnalysis
     }
 
     let action: Action
@@ -40,6 +49,8 @@ struct HostCommand: Encodable {
     var retry: Bool?
     var days: Int?
     var thread: String?
+    var range: AnalysisInterval?
+    var targets: [String: String]?
 }
 
 /// Each launch owns one pipe. Losing the pipe can also close the client.
@@ -58,36 +69,41 @@ final class HostSession {
         let machines: [RemoteMachine]?
         let request: UUID?
         let snapshot: UsageSnapshot?
+        let report: AnalysisReport?
         let error: String?
         let cachedAt: Int?
         let cacheError: String?
     }
 
-    private struct HistoryRequest {
+    private struct Pending<Reply> {
         let id: UUID
-        let continuation: CheckedContinuation<UsageSnapshot, Error>
+        let continuation: CheckedContinuation<Reply, Error>
     }
 
     private let process = Process()
     private let input = Pipe()
-    private var pendingHistory: HistoryRequest?
+    private var pendingHistory: Pending<UsageSnapshot>?
+    private var pendingAnalysis: Pending<AnalysisReport>?
     private(set) var thread: String?
     private(set) var hostId: String?
     private(set) var machines: [RemoteMachine] = []
     private(set) var machineError: String?
     private(set) var clientPID: pid_t?
     private(set) var state = State.started
-    private(set) var failure: String?
+    private(set) var failure: AppMessage?
     private let startupTimeout: TimeInterval = 30
     private let historyTimeout: TimeInterval = 90
 
     func sendSettings(_ settings: ComposerSettings) throws {
-        try writeLine(settings)
+        var payload = settings
+        payload.language = settings.selectedLanguage.rawValue
+        payload.coreMessages = settings.selectedLanguage == .english ? coreMessageTranslations : nil
+        try writeLine(payload)
     }
 
     func send(_ command: HostCommand) throws {
         guard state != .workerStopped, state != .disconnected else {
-            throw HistoryError("增强服务已断开，请重新启动并启用增强。")
+            throw HistoryError(.disconnected)
         }
         try writeLine(command)
     }
@@ -99,12 +115,12 @@ final class HostSession {
     }
 
     func readHistory(hostId: String, days: Int, thread: String?, retry: Bool) async throws -> UsageSnapshot {
-        guard pendingHistory == nil else { throw HistoryError("上次查询尚未结束。") }
+        guard pendingHistory == nil else { throw HistoryError(.queryInProgress) }
         let request = UUID()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                pendingHistory = HistoryRequest(id: request, continuation: continuation)
+                pendingHistory = Pending(id: request, continuation: continuation)
                 do {
                     try send(HostCommand(action: .history, hostId: hostId, request: request,
                                          retry: retry ? true : nil, days: days, thread: thread))
@@ -113,7 +129,7 @@ final class HostSession {
                     return
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + historyTimeout) { [weak self] in
-                    self?.finishHistory(request, result: .failure(HistoryError("远程用量查询超时，请检查连接。")))
+                    self?.finishHistory(request, result: .failure(HistoryError(.timeout)))
                 }
             }
         } onCancel: {
@@ -129,9 +145,53 @@ final class HostSession {
         pendingHistory.continuation.resume(with: result)
     }
 
+    func analyze(range: AnalysisInterval, targets: [String: String]) async throws -> AnalysisReport {
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            if let prior = pendingAnalysis {
+                cancelAnalysis(prior.id, error: CancellationError())
+            }
+            return try await withCheckedThrowingContinuation { continuation in
+                pendingAnalysis = Pending(id: id, continuation: continuation)
+                do {
+                    try send(HostCommand(action: .analysis, request: id, range: range, targets: targets))
+                } catch {
+                    finishAnalysis(id, result: .failure(error))
+                    return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + historyTimeout) { [weak self] in
+                    self?.cancelAnalysis(id, error: HistoryError(.timeout))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelAnalysis(id, error: CancellationError()) }
+        }
+    }
+
+    private func cancelAnalysis(_ id: UUID, error: Error) {
+        guard pendingAnalysis?.id == id else { return }
+        do {
+            try send(HostCommand(action: .cancelAnalysis, request: id))
+        } catch {
+            finishAnalysis(id, result: .failure(error))
+            return
+        }
+        finishAnalysis(id, result: .failure(error))
+    }
+
+    private func finishAnalysis(_ id: UUID, result: Result<AnalysisReport, Error>) {
+        guard let pendingAnalysis, pendingAnalysis.id == id else { return }
+        self.pendingAnalysis = nil
+        pendingAnalysis.continuation.resume(with: result)
+    }
+
     private func disconnectHistory() {
+        if let pendingAnalysis {
+            finishAnalysis(pendingAnalysis.id, result: .failure(HistoryError(.closed)))
+        }
         if let pendingHistory {
-            finishHistory(pendingHistory.id, result: .failure(HistoryError("远程统计连接已关闭。")))
+            finishHistory(pendingHistory.id, result: .failure(HistoryError(.closed)))
         }
     }
 
@@ -142,15 +202,21 @@ final class HostSession {
         if let pid = event.pid { clientPID = pid }
         switch state {
         case .missingControls:
-            failure = "找不到模型按钮，请检查客户端版本或使用原版界面。"
+            failure = AppMessage(
+                "找不到模型按钮，请检查客户端版本或使用原版界面。",
+                "Model picker not found. Check the client version or use the standard interface."
+            )
         case .workerStopped:
             disconnectHistory()
-            failure = "统计服务已断开，请重新启动并启用增强。"
+            failure = AppMessage("统计服务已断开，请重新启动并启用增强。", "Statistics service disconnected. Restart with enhancements.")
         case .failed:
-            failure = "增强服务不可用。请重新启动并启用增强，或检查客户端版本。"
+            failure = AppMessage(
+                "增强服务不可用。请重新启动并启用增强，或检查客户端版本。",
+                "Enhancements unavailable. Restart with enhancements or check the client version."
+            )
         case .disconnected:
             disconnectHistory()
-            failure = "客户端连接已断开。"
+            failure = AppMessage("客户端连接已断开。", "Client disconnected.")
         default:
             failure = nil
         }
@@ -176,7 +242,10 @@ final class HostSession {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + startupTimeout) { [weak self] in
             guard let self, self.state == .started else { return }
-            self.failure = "未收到界面响应，请检查 ChatGPT 版本和窗口。"
+            self.failure = AppMessage(
+                "未收到界面响应，请检查 ChatGPT 版本和窗口。",
+                "No response from the interface. Check the ChatGPT version and window."
+            )
             onChange()
         }
 
@@ -186,7 +255,7 @@ final class HostSession {
             do {
                 for try await line in output.fileHandleForReading.bytes.lines {
                     guard let event = try? decoder.decode(Event.self, from: Data(line.utf8)) else {
-                        failure = "无法识别连接状态，请检查安装包。"
+                        failure = AppMessage("无法识别连接状态，请检查安装包。", "Unable to read connection status. Check the installation.")
                         disconnectHistory()
                         onChange()
                         continue
@@ -199,6 +268,16 @@ final class HostSession {
                     case "requestAuthorization":
                         if let id = event.hostId { onAuthorization(id) }
                         continue
+                    case "analysis":
+                        guard let id = event.request else { continue }
+                        if let message = event.error {
+                            finishAnalysis(id, result: .failure(HistoryError(message)))
+                        } else if let report = event.report {
+                            finishAnalysis(id, result: .success(report))
+                        } else {
+                            finishAnalysis(id, result: .failure(HistoryError(.missingResult)))
+                        }
+                        continue
                     case "history":
                         guard let id = event.request else { continue }
                         if let message = event.error {
@@ -209,7 +288,7 @@ final class HostSession {
                             snapshot.cacheError = event.cacheError
                             finishHistory(id, result: .success(snapshot))
                         } else {
-                            finishHistory(id, result: .failure(HistoryError("未收到远程统计结果。")))
+                            finishHistory(id, result: .failure(HistoryError(.missingResult)))
                         }
                         continue
                     default:
@@ -219,7 +298,7 @@ final class HostSession {
                     onChange()
                 }
             } catch {
-                failure = "无法读取连接状态。"
+                failure = AppMessage("无法读取连接状态。", "Unable to read connection status.")
                 onChange()
             }
         }

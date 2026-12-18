@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Codex Pulse · 示例数据</title>
+<title>Codex Pulse · Sample data</title>
 <style>
   body {
     margin: 0;
@@ -20,7 +20,21 @@
     mask-image: linear-gradient(to right, transparent, black 10px, black 327px, transparent);
   }
 </style>
-<iframe title="上下文" src="composer.html#context"></iframe>
-<iframe title="会话统计" src="composer.html#session"></iframe>
-<iframe title="账号额度" src="composer.html#quota"></iframe>
+<body>
+<script type="module">
+  const chinese = new URLSearchParams(location.search).get('lang') === 'zh-CN'
+  const language = chinese ? 'zh-CN' : 'en'
+  document.documentElement.lang = language
+  if (chinese) document.title = 'Codex Pulse · 示例数据'
+  const titles = chinese
+    ? {context: '上下文', session: '会话统计', quota: '账号额度'}
+    : {context: 'Context window', session: 'Session stats', quota: 'Account quota'}
+  for (const [kind, title] of Object.entries(titles)) {
+    const frame = document.createElement('iframe')
+    frame.title = title
+    frame.src = 'composer.html?lang=' + language + '#' + kind
+    document.body.append(frame)
+  }
+</script>
+</body>
 </html>

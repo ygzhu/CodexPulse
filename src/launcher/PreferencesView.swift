@@ -3,56 +3,80 @@ import ServiceManagement
 
 struct PreferencesView: View {
     @ObservedObject var launcher: Launcher
+    private var language: AppLanguage { launcher.language }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            group("软件更新") {
+            let languageLabel = "语言 / Language"
+            setting(languageLabel) {
+                Picker(languageLabel, selection: $launcher.composer.selectedLanguage) {
+                    ForEach(AppLanguage.allCases, id: \.self) { option in
+                        Text(verbatim: option.name).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 120)
+            }
+            group(language.text("软件更新", "Software updates")) {
                 UpdatePreferences(updater: launcher.updater, launcher: launcher)
             }
-            group("通用") {
-                option("登录时启动 Codex Pulse", isOn: Binding(
+            group(language.text("通用", "General")) {
+                option(language.text("登录时启动 Codex Pulse", "Open Codex Pulse at login"), isOn: Binding(
                     get: { launcher.loginStatus == .enabled || launcher.loginStatus == .requiresApproval },
                     set: { _ in launcher.toggleLogin() }
                 ))
                 if launcher.loginStatus == .requiresApproval {
-                    Button("在系统设置中批准登录项…", action: launcher.openLoginSettings)
+                    Button(language.text("在系统设置中批准登录项…", "Approve in System Settings…"), action: launcher.openLoginSettings)
                 }
-                setting("数据刷新间隔") {
-                    Picker("数据刷新间隔", selection: $launcher.composer.refreshSeconds) {
-                        ForEach([4, 15, 30, 60], id: \.self) { seconds in Text("\(seconds) 秒").tag(seconds) }
+                let intervalLabel = language.text("数据刷新间隔", "Refresh interval")
+                setting(intervalLabel) {
+                    Picker(intervalLabel, selection: $launcher.composer.refreshSeconds) {
+                        ForEach([4, 15, 30, 60], id: \.self) { seconds in
+                            Text(language.text("\(seconds) 秒", "\(seconds) sec")).tag(seconds)
+                        }
                     }.labelsHidden().frame(width: 104)
                 }
-                setting("外观") {
-                    Picker("外观", selection: $launcher.composer.theme) {
-                        Text("跟随系统").tag("system")
-                        Text("浅色").tag("light")
-                        Text("深色").tag("dark")
+                let appearanceLabel = language.text("外观", "Appearance")
+                setting(appearanceLabel) {
+                    Picker(appearanceLabel, selection: $launcher.composer.theme) {
+                        Text(language.text("跟随系统", "System")).tag("system")
+                        Text(language.text("浅色", "Light")).tag("light")
+                        Text(language.text("深色", "Dark")).tag("dark")
                     }.labelsHidden().frame(width: 104)
                 }
             }
-            group("输入框显示") {
-                option("上下文圆环", isOn: $launcher.composer.context)
-                option("速度仪表盘", isOn: $launcher.composer.session)
-                option("账号额度", isOn: $launcher.composer.quota)
+            group(language.text("输入框显示", "Composer icons")) {
+                option(language.text("上下文圆环", "Context ring"), isOn: $launcher.composer.context)
+                option(language.text("速度仪表盘", "Speed gauge"), isOn: $launcher.composer.session)
+                option(language.text("账号额度", "Account quota"), isOn: $launcher.composer.quota)
             }
-            group("远程机器") {
+            group(language.text("远程机器", "Remote machines")) {
                 RemotePreferences(launcher: launcher)
             }
-            group("额度提醒") {
-                option("低额度时突出显示菜单栏图标", isOn: $launcher.reminders.enabled)
+            group(language.text("额度提醒", "Quota alerts")) {
+                option(language.text(
+                    "低额度时突出显示菜单栏图标",
+                    "Highlight the menu bar icon when quota is low"
+                ), isOn: $launcher.reminders.enabled)
                 if launcher.reminders.enabled {
-                    setting("剩余额度阈值") {
-                        Picker("剩余额度阈值", selection: $launcher.reminders.threshold) {
+                    let thresholdLabel = language.text("剩余额度阈值", "Remaining quota threshold")
+                    setting(thresholdLabel) {
+                        Picker(thresholdLabel, selection: $launcher.reminders.threshold) {
                             ForEach([5, 10, 15, 20, 25, 30, 40, 50], id: \.self) { percent in Text("\(percent)%").tag(percent) }
                         }.labelsHidden().frame(width: 104)
                     }
-                    option("发送 macOS 通知", isOn: Binding(
+                    option(language.text("发送 macOS 通知", "Send macOS notifications"), isOn: Binding(
                         get: { launcher.reminders.notifications },
                         set: launcher.setNotifications
                     ))
-                    if let note = launcher.permissionNote { Text(note).font(.caption).foregroundStyle(.orange) }
+                    if let note = launcher.permissionNote {
+                        Text(note.text(in: language)).font(.caption).foregroundStyle(.orange)
+                    }
                 }
-                Text("仅使用当前会话 30 分钟内、归属明确且未重置的额度记录。每个额度周期最多通知一次。")
+                Text(language.text(
+                    "仅使用当前会话 30 分钟内、归属明确且未重置的额度记录。每个额度周期最多通知一次。",
+                    "Alerts use verified quota samples from this conversation within the last 30 minutes, before reset. At most one notification per quota period."
+                ))
                     .fixedSize(horizontal: false, vertical: true)
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -60,7 +84,10 @@ struct PreferencesView: View {
                 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
                 Text("Codex Pulse  v" + version).foregroundStyle(.secondary)
                 Spacer()
-                Link("GitHub 仓库 ↗", destination: URL(string: "https://github.com/ygzhu/CodexPulse")!)
+                Link(language.text(
+                    "GitHub 仓库 ↗",
+                    "GitHub repository ↗"
+                ), destination: URL(string: "https://github.com/ygzhu/CodexPulse")!)
             }.font(.callout)
         }
         .toggleStyle(.switch)
@@ -93,6 +120,7 @@ struct PreferencesView: View {
 
 struct RemotePreferences: View {
     @ObservedObject var launcher: Launcher
+    private var language: AppLanguage { launcher.language }
     @State private var selectedId: String?
 
     private var selected: RemoteMachine? {
@@ -102,39 +130,39 @@ struct RemotePreferences: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Picker("SSH 主机", selection: Binding(
+                Picker(language.text("SSH 主机", "SSH host"), selection: Binding(
                     get: { selected?.id },
                     set: { selectedId = $0 }
                 )) {
-                    Text("选择一台机器").tag(String?.none)
+                    Text(language.text("选择一台机器", "Select a machine")).tag(String?.none)
                     ForEach(launcher.machines) { machine in
                         Text(verbatim: machine.alias).tag(Optional(machine.id))
                     }
                 }
                 Button(action: launcher.refreshMachines) { Image(systemName: "arrow.clockwise") }
-                    .help("刷新远程机器列表")
+                    .help(language.text("刷新远程机器列表", "Refresh remote machines"))
             }
             if let error = launcher.machineError {
-                Text(error).font(.callout).foregroundStyle(.orange)
+                Text(language.historyMessage(error)).font(.callout).foregroundStyle(.orange)
             }
             if let machine = selected {
                 HStack {
-                    Label(machine.statusLabel, systemImage: machine.statusIcon)
+                    Label(machine.statusLabel(in: language), systemImage: machine.statusIcon)
                         .foregroundStyle(machine.statusColor)
                         .fontWeight(.medium)
                     if machine.status == .busy { ProgressView().controlSize(.mini) }
                     Spacer()
-                    if let last = machine.lastConnection {
-                        Text("上次连接 " + last).font(.caption).foregroundStyle(.secondary)
+                    if let last = machine.lastConnection(in: language) {
+                        Text(last).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if let message = machine.message {
-                    Text(verbatim: message)
+                    Text(verbatim: language.historyMessage(message))
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if machine.canRead && !machine.isDisabled {
-                    Toggle("允许自动更新远程组件", isOn: Binding(
+                    Toggle(language.text("允许自动更新远程组件", "Update remote component automatically"), isOn: Binding(
                         get: { machine.autoUpdate },
                         set: { launcher.setAutoUpdate($0, target: machine) }
                     ))
@@ -143,34 +171,42 @@ struct RemotePreferences: View {
                 HStack {
                     if machine.canRead {
                         if !machine.isDisabled && machine.status != .busy {
-                            Button("测试连接") { launcher.testConnection(machine) }
+                            Button(language.text("测试连接", "Test connection")) { launcher.testConnection(machine) }
                         }
-                        Button(machine.isDisabled ? "恢复使用" : "暂时停用") {
-                            launcher.toggleRemoteAccess(machine)
-                        }
+                        let label = machine.isDisabled
+                            ? language.text("恢复使用", "Resume")
+                            : language.text("暂时停用", "Pause")
+                        Button(label) { launcher.toggleRemoteAccess(machine) }
                     }
                     if machine.canAuthorize {
-                        Button(machine.canRead ? "重新部署…" : "授权并安装…") {
-                            launcher.confirmAuthorization(machine)
-                        }
+                        let label = machine.canRead
+                            ? language.text("重新部署…", "Redeploy…")
+                            : language.text("授权并安装…", "Authorize and install…")
+                        Button(label) { launcher.confirmAuthorization(machine) }
                     }
                 }
                 if machine.authorized || machine.status == .busy {
                     Divider()
                     HStack {
-                        Button("忘记此机器…") { launcher.confirmForget(machine) }
+                        Button(language.text("忘记此机器…", "Forget machine…")) { launcher.confirmForget(machine) }
                         if machine.canRead && !machine.isDisabled && machine.status != .busy {
-                            Button("撤销并卸载…") { launcher.confirmUninstall(machine) }
+                            Button(language.text("撤销并卸载…", "Revoke and uninstall…")) { launcher.confirmUninstall(machine) }
                         }
                     }
-                    Text("停用会保留本机授权和离线统计。忘记会将两者清除，无需 SSH 连接。")
+                    Text(language.text(
+                        "停用会保留本机授权和离线统计。忘记会将两者清除，无需 SSH 连接。",
+                        "Pausing keeps local access and offline summaries. Forgetting removes both without connecting over SSH."
+                    ))
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if launcher.machineError == nil {
                 Text(launcher.machines.isEmpty
-                     ? "请从 Codex Pulse 启动客户端，并在 Codex 中配置 SSH 机器。"
-                     : "选择一台机器，确认后才会安装统计组件。")
+                     ? language.text(
+                         "请从 Codex Pulse 启动客户端，并在 Codex 中配置 SSH 机器。",
+                         "Start ChatGPT from Codex Pulse and configure SSH hosts in Codex."
+                     )
+                     : language.text("选择一台机器，确认后才会安装统计组件。", "Select a machine. Installation requires your confirmation."))
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -187,25 +223,24 @@ extension RemoteMachine {
         canRead && !isDisabled && (status == .offline || status == .auth || status == .error)
     }
 
-    var lastConnection: String? {
+    func lastConnection(in language: AppLanguage) -> String? {
         guard let lastConnectedAt else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(lastConnectedAt))
-            .formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().locale(Locale(identifier: "zh_CN")))
+        return language.text("上次连接 ", "Last connected ") + language.sampleTime(lastConnectedAt)
     }
 
-    var statusLabel: String {
-        if removed == true { return "已移除" }
+    func statusLabel(in language: AppLanguage) -> String {
+        if removed == true { return language.text("已移除", "Removed") }
         switch status {
-        case .ready: return "在线"
-        case .idle: return "空闲"
-        case .busy: return "正在处理"
-        case .denied: return "未授权"
-        case .error: return "连接异常"
-        case .changed: return "身份变化"
-        case .deployment: return "待部署"
-        case .offline: return "离线"
-        case .auth: return "需重新认证"
-        case .disabled: return "已停用"
+        case .ready: return language.text("在线", "Online")
+        case .idle: return language.text("空闲", "Idle")
+        case .busy: return language.text("正在处理", "Working")
+        case .denied: return language.text("未授权", "Not authorized")
+        case .error: return language.text("连接异常", "Connection error")
+        case .changed: return language.text("身份变化", "Identity changed")
+        case .deployment: return language.text("待部署", "Needs deployment")
+        case .offline: return language.text("离线", "Offline")
+        case .auth: return language.text("需重新认证", "Sign-in required")
+        case .disabled: return language.text("已停用", "Paused")
         }
     }
 

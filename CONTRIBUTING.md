@@ -1,6 +1,6 @@
 # Contributing
 
-Build v0.8.1 on an Apple Silicon Mac running macOS 14 or later with Xcode Command Line Tools and stable Rust installed through `rustup`. Testing the actual desktop integration requires the compatible desktop app described in the [README](README.md).
+Build the development version on an Apple Silicon Mac running macOS 14 or later with Xcode Command Line Tools and stable Rust installed through `rustup`. Testing the actual desktop integration requires the compatible desktop app described in the [README](README.md).
 
 1. Run `./scripts/prepare.sh` online on the Mac. It adds `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` to the active Rust toolchain, downloads the checksum-pinned Zig archive into `.build/` and fetches the [locked Rust dependencies](src/metrics/Cargo.lock) for all three targets.
 2. Run `./scripts/check.sh`. It builds an ad hoc signed app and checks Rust, JavaScript and Swift code. The developer tools’ `/usr/bin/python3` tests the packaged commands with synthetic logs. See the [demo instructions](docs/architecture.md#local-ui-demo) for UI changes.

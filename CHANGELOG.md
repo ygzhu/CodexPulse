@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.9.0) · 2026-12-18
+
+- Added a native Analytics window with date comparisons, project details, model performance and a 52-week activity heatmap.
+- Combined usage from authorized machines on demand with duplicate detection and visible exclusions.
+- Added English and Simplified Chinese switching across the app and composer cards.
+- Reused release notes for the same version and added a tagged changelog fallback when GitHub limits access to release notes.
+
 ## [0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1) · 2026-12-18
 
 - Added separate SSH and client connection states, connection tests, explicit reconnect, pause and resume, local forgetting and quick switching to Mac usage.

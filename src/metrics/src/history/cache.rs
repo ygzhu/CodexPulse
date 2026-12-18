@@ -1,4 +1,4 @@
-//! Incremental history cache. The schema and byte keys match the v0.5.0 reader.
+//! Incremental history cache. Keep the v0.5.0 tables and byte keys readable by older apps.
 use crate::rollout::read_boundary;
 use crate::samples::{cached_input, message_sample, quota_samples, timestamp_ms};
 use anyhow::{ensure, Context, Result};
@@ -13,10 +13,11 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::Path;
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
-const MARKERS: [&[u8]; 3] = [
+const MARKERS: [&[u8]; 4] = [
     br#""token_usage_record""#,
     br#""AgentMessage""#,
     br#""rate_limits""#,
+    br#""task_complete""#,
 ];
 
 pub type ThreadKey = [u8; 32];
@@ -54,6 +55,26 @@ pub fn open(directory: &Path) -> Result<Connection> {
             thread BLOB REFERENCES logs ON DELETE CASCADE, at INTEGER, minutes INTEGER,
             resets INTEGER, remaining REAL, PRIMARY KEY(thread, at, minutes)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS turn_models (
+            thread BLOB REFERENCES logs ON DELETE CASCADE, turn BLOB, model TEXT,
+            PRIMARY KEY(thread, turn)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS message_turns (
+            thread BLOB REFERENCES logs ON DELETE CASCADE, message BLOB, turn BLOB,
+            PRIMARY KEY(thread, message)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS turn_latencies (
+            thread BLOB REFERENCES logs ON DELETE CASCADE, turn BLOB, at INTEGER, ttft INTEGER,
+            PRIMARY KEY(thread, turn)
+        ) WITHOUT ROWID;
+        CREATE VIEW IF NOT EXISTS analysis_samples AS
+            SELECT m.thread, m.message AS sample, m.at, t.model, m.output, m.duration, NULL AS ttft
+            FROM messages m
+            LEFT JOIN message_turns link USING (thread, message)
+            LEFT JOIN turn_models t ON t.thread=m.thread AND t.turn=link.turn
+            UNION ALL
+            SELECT l.thread, l.turn, l.at, t.model, NULL, NULL, l.ttft
+            FROM turn_latencies l LEFT JOIN turn_models t USING (thread, turn);
     ",
     )?;
     Ok(cache)
@@ -115,6 +136,12 @@ fn owner_key(account: &str, user: &str) -> Result<String> {
 }
 
 pub fn refresh(cache: &Connection, index_path: &Path, active: Option<&str>) -> Result<Sources> {
+    // Earlier indexes did not track turns. Rebuild once inside the caller’s refresh
+    // transaction so the offset and the new measurements are committed together.
+    let version: i64 = cache.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version == 0 {
+        cache.execute_batch("DELETE FROM logs; PRAGMA user_version = 1;")?;
+    }
     let mut sources = Sources::default();
     let mut statement = cache.prepare("SELECT thread FROM logs")?;
     let mut obsolete = statement
@@ -254,69 +281,138 @@ fn next_measurement(
     }
 }
 
+fn turn_key(payload: &Value) -> Option<[u8; 32]> {
+    let turn = payload["turn_id"].as_str().filter(|id| !id.is_empty())?;
+    Some(Sha256::digest(turn).into())
+}
+
+fn insert_latency(cache: &Connection, thread: &ThreadKey, record: &Value) -> Result<()> {
+    let payload = &record["payload"];
+    let Some(turn) = turn_key(payload) else {
+        return Ok(());
+    };
+    let Some(latency) = payload["time_to_first_token_ms"]
+        .as_i64()
+        .filter(|ms| *ms >= 0)
+    else {
+        return Ok(());
+    };
+    let completion = payload["completed_at"]
+        .as_i64()
+        .or_else(|| timestamp_ms(record).ok().map(|ms| ms.div_euclid(1000)));
+    let Some(at) = completion.filter(|at| *at >= 0) else {
+        return Ok(());
+    };
+    cache
+        .prepare_cached("INSERT OR IGNORE INTO turn_latencies VALUES (?, ?, ?, ?)")?
+        .execute(params![thread, turn, at, latency])?;
+    Ok(())
+}
+
+fn insert_request(cache: &Connection, thread: &ThreadKey, record: &Value) -> Result<()> {
+    let payload = &record["payload"];
+    let usage = &payload["usage"];
+    let Some(inputs) = usage["input_tokens"].as_i64().filter(|count| *count >= 0) else {
+        return Ok(());
+    };
+    let Some(outputs) = usage["output_tokens"].as_i64().filter(|count| *count >= 0) else {
+        return Ok(());
+    };
+    let Some(response) = payload["response_id"].as_str().filter(|id| !id.is_empty()) else {
+        return Ok(());
+    };
+    let model = payload["model"].as_str().filter(|value| !value.is_empty());
+    let inserted = cache
+        .prepare_cached("INSERT OR IGNORE INTO requests VALUES (?, ?, ?, ?, ?, ?, ?)")?
+        .execute(params![
+            thread,
+            &Sha256::digest(response)[..],
+            timestamp_ms(record)?.div_euclid(1000),
+            model.unwrap_or("未知模型"),
+            inputs,
+            outputs,
+            cached_input(usage)
+        ])?;
+    if inserted == 0 {
+        return Ok(());
+    }
+    if let Some(turn) = turn_key(payload) {
+        // A missing or conflicting model makes this turn unattributable. A later
+        // request cannot resolve the ambiguity, so NULL stays NULL.
+        cache
+            .prepare_cached(
+                "INSERT INTO turn_models VALUES (?, ?, ?)
+             ON CONFLICT(thread, turn) DO UPDATE SET model=NULL
+             WHERE turn_models.model IS NOT excluded.model",
+            )?
+            .execute(params![thread, turn, model])?;
+    }
+    Ok(())
+}
+
+fn insert_message(
+    cache: &Connection,
+    thread: &ThreadKey,
+    payload: &Value,
+    offset: u64,
+) -> Result<()> {
+    let Some(sample) = message_sample(payload) else {
+        return Ok(());
+    };
+    // Offsets distinguish separate messages when no replay identifier is available.
+    let message = match payload["item"]["id"].as_str().filter(|id| !id.is_empty()) {
+        Some(id) => SqlValue::Blob(Sha256::digest(id).to_vec()),
+        None => SqlValue::Integer(offset.try_into()?),
+    };
+    let inserted = cache
+        .prepare_cached("INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?)")?
+        .execute(params![
+            thread,
+            message,
+            sample.at.div_euclid(1000),
+            sample.output,
+            sample.duration_ms
+        ])?;
+    if inserted == 0 {
+        return Ok(());
+    }
+    if let Some(turn) = turn_key(payload) {
+        cache
+            .prepare_cached("INSERT INTO message_turns VALUES (?, ?, ?)")?
+            .execute(params![thread, message, turn])?;
+    }
+    Ok(())
+}
+
 fn insert_measurement(
     cache: &Connection,
     thread: &ThreadKey,
     record: &Value,
     offset: u64,
 ) -> Result<()> {
-    let payload = &record["payload"];
     if record["type"] == "token_usage_record" {
-        let usage = &payload["usage"];
-        let Some(inputs) = usage["input_tokens"].as_i64().filter(|count| *count >= 0) else {
-            return Ok(());
-        };
-        let Some(outputs) = usage["output_tokens"].as_i64().filter(|count| *count >= 0) else {
-            return Ok(());
-        };
-        let Some(response) = payload["response_id"].as_str().filter(|id| !id.is_empty()) else {
-            return Ok(());
-        };
-        let model = payload["model"]
-            .as_str()
-            .filter(|value| !value.is_empty())
-            .unwrap_or("未知模型");
+        return insert_request(cache, thread, record);
+    }
+    if record["type"] != "event_msg" {
+        return Ok(());
+    }
+    let payload = &record["payload"];
+    if payload["type"] == "task_complete" {
+        return insert_latency(cache, thread, record);
+    }
+    if payload["type"] == "item_completed" && payload["item"]["type"] == "AgentMessage" {
+        return insert_message(cache, thread, payload, offset);
+    }
+    for quota in quota_samples(record)? {
         cache
-            .prepare_cached("INSERT OR IGNORE INTO requests VALUES (?, ?, ?, ?, ?, ?, ?)")?
+            .prepare_cached("INSERT OR REPLACE INTO quotas VALUES (?, ?, ?, ?, ?)")?
             .execute(params![
                 thread,
-                &Sha256::digest(response)[..],
-                timestamp_ms(record)?.div_euclid(1000),
-                model,
-                inputs,
-                outputs,
-                cached_input(usage)
+                quota.at,
+                quota.minutes,
+                quota.resets_at.filter(|reset| *reset > 0),
+                100.0 - quota.used_percent
             ])?;
-    } else if record["type"] == "event_msg" {
-        if payload["type"] == "item_completed" && payload["item"]["type"] == "AgentMessage" {
-            if let Some(sample) = message_sample(payload) {
-                // Offsets distinguish separate messages when no replay identifier is available.
-                let message = match payload["item"]["id"].as_str().filter(|id| !id.is_empty()) {
-                    Some(id) => SqlValue::Blob(Sha256::digest(id).to_vec()),
-                    None => SqlValue::Integer(offset.try_into()?),
-                };
-                cache
-                    .prepare_cached("INSERT OR IGNORE INTO messages VALUES (?, ?, ?, ?, ?)")?
-                    .execute(params![
-                        thread,
-                        message,
-                        sample.at.div_euclid(1000),
-                        sample.output,
-                        sample.duration_ms
-                    ])?;
-            }
-        }
-        for quota in quota_samples(record)? {
-            cache
-                .prepare_cached("INSERT OR REPLACE INTO quotas VALUES (?, ?, ?, ?, ?)")?
-                .execute(params![
-                    thread,
-                    quota.at,
-                    quota.minutes,
-                    quota.resets_at.filter(|reset| *reset > 0),
-                    100.0 - quota.used_percent
-                ])?;
-        }
     }
     Ok(())
 }

@@ -1,4 +1,5 @@
 //! Aggregate local main conversations for a single dashboard refresh.
+pub(crate) mod analytics;
 mod cache;
 
 use crate::{Source, Storage};

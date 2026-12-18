@@ -2,8 +2,12 @@ import CryptoKit
 import Foundation
 
 struct UpdateError: LocalizedError {
-    let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
+    let message: AppMessage
+    var errorDescription: String? { message.chinese }
+
+    init(_ chinese: String, _ english: String? = nil) {
+        message = AppMessage(chinese, english ?? chinese)
+    }
 }
 
 struct PulseRelease: Equatable {
@@ -18,7 +22,7 @@ struct PulseRelease: Equatable {
         let numbers = version.split(separator: ".", omittingEmptySubsequences: false).compactMap { Int($0) }
         guard numbers.count == 3, numbers.allSatisfy({ $0 >= 0 }),
               numbers.map(String.init).joined(separator: ".") == version else {
-            throw UpdateError("版本格式无效，仅支持正式版。")
+            throw UpdateError("版本格式无效，仅支持正式版。", "Invalid version. Only stable releases are supported.")
         }
         self.version = version
         components = numbers
@@ -35,10 +39,10 @@ struct PulseRelease: Equatable {
         request.httpMethod = "HEAD"
         let (_, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let destination = response.url else {
-            throw UpdateError("无法读取 GitHub 正式版，请稍后重试。")
+            throw UpdateError("无法读取 GitHub 正式版，请稍后重试。", "Unable to check GitHub releases. Try again later.")
         }
         let release = try PulseRelease(version: String(destination.lastPathComponent.dropFirst()))
-        guard destination == release.page else { throw UpdateError("GitHub 返回的版本地址无效。") }
+        guard destination == release.page else { throw UpdateError("GitHub 返回的版本地址无效。", "GitHub returned an invalid release URL.") }
         return release
     }
 
@@ -46,10 +50,30 @@ struct PulseRelease: Equatable {
         struct Notes: Decodable { let body: String }
         let url = URL(string: "https://api.github.com/repos/ygzhu/CodexPulse/releases/tags/\(tag)")!
         let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 12))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw UpdateError("暂时无法获取更新说明，请查看发布页。")
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 403 || status == 429 {
+            let changelog = URL(string: "https://raw.githubusercontent.com/ygzhu/CodexPulse/\(tag)/CHANGELOG.md")!
+            let (contents, reply) = try await session.data(for: URLRequest(url: changelog, timeoutInterval: 12))
+            guard (reply as? HTTPURLResponse)?.statusCode == 200,
+                  let section = changelogNotes(String(decoding: contents, as: UTF8.self)) else {
+                throw UpdateError("GitHub 暂时限制了更新说明的访问，请查看发布页。",
+                                  "GitHub limited access to release notes. See the release page.")
+            }
+            return section
+        }
+        guard status == 200 else {
+            throw UpdateError("暂时无法获取更新说明，请查看发布页。", "Unable to load release notes. See the release page.")
         }
         return try JSONDecoder().decode(Notes.self, from: data).body
+    }
+
+    func changelogNotes(_ contents: String) -> String? {
+        let lines = contents.split(whereSeparator: \.isNewline)
+        let heading = "## [\(version)](\(page.absoluteString))"
+        guard let start = lines.firstIndex(where: { $0.hasPrefix(heading) }) else { return nil }
+        let section = lines[(start + 1)...].prefix { !$0.hasPrefix("## ") }
+        guard !section.isEmpty else { return nil }
+        return section.joined(separator: "\n")
     }
 
     func downloadAndInstall(using session: URLSession, publicKey: Data, over installed: URL,
@@ -58,12 +82,12 @@ struct PulseRelease: Equatable {
         func sidecar(_ suffix: String) async throws -> Data {
             let (bytes, response) = try await session.bytes(from: url.appendingPathExtension(suffix))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw UpdateError("未能下载 .\(suffix) 校验文件，已停止更新。")
+                throw UpdateError("未能下载 .\(suffix) 校验文件，已停止更新。", "Could not download the .\(suffix) verification file. Update stopped.")
             }
             var data = Data()
             let sidecarLimit = 1024
             for try await byte in bytes {
-                guard data.count < sidecarLimit else { throw UpdateError("校验文件过大。") }
+                guard data.count < sidecarLimit else { throw UpdateError("校验文件过大。", "Verification file too large.") }
                 data.append(byte)
             }
             return data
@@ -78,7 +102,7 @@ struct PulseRelease: Equatable {
                 do {
                     if let error { throw error }
                     guard let archive, (response as? HTTPURLResponse)?.statusCode == 200 else {
-                        throw UpdateError("安装包下载失败，请稍后重试。")
+                        throw UpdateError("安装包下载失败，请稍后重试。", "Download failed. Try again later.")
                     }
                     // URLSession owns the temporary file until this callback returns.
                     progress(1)
@@ -103,7 +127,7 @@ struct SignedUpdate: Sendable {
     init(release: PulseRelease, checksum: Data, signature: Data, publicKey: Data) throws {
         let key = try Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
         guard let raw = Data(base64Encoded: signature), key.isValidSignature(raw, for: checksum) else {
-            throw UpdateError("发布签名无效，已拒绝安装。")
+            throw UpdateError("发布签名无效，已拒绝安装。", "Installation blocked. The release signature is invalid.")
         }
         self.release = release
         self.checksum = checksum
@@ -119,7 +143,7 @@ struct SignedUpdate: Sendable {
         }
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
         guard checksum == Data("\(digest)  \(release.filename)\n".utf8) else {
-            throw UpdateError("安装包的版本或 SHA-256 不匹配，已拒绝安装。")
+            throw UpdateError("安装包的版本或 SHA-256 不匹配，已拒绝安装。", "Installation blocked. The version or SHA-256 checksum does not match.")
         }
     }
 
@@ -136,11 +160,11 @@ struct SignedUpdate: Sendable {
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", candidate.path])
         let current = try version(of: installed)
         guard try version(of: candidate) == release.version, try release.isNewer(than: current) else {
-            throw UpdateError("安装包版本不符或已安装更新版本。")
+            throw UpdateError("安装包版本不符或已安装更新版本。", "Version mismatch or a newer version is already installed.")
         }
         // On the same volume a failed swap leaves the original app untouched.
         guard renamex_np(candidate.path, installed.path, UInt32(RENAME_SWAP)) == 0 else {
-            throw UpdateError("无法替换 Codex Pulse，请检查应用目录的写入权限。")
+            throw UpdateError("无法替换 Codex Pulse，请检查应用目录的写入权限。", "Unable to replace Codex Pulse. Check write access to the app folder.")
         }
     }
 
@@ -149,7 +173,7 @@ struct SignedUpdate: Sendable {
         let info = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         guard info?["CFBundleIdentifier"] as? String == "io.github.ygzhu.codex-pulse",
               let version = info?["CFBundleShortVersionString"] as? String else {
-            throw UpdateError("应用标识不匹配，已拒绝安装。")
+            throw UpdateError("应用标识不匹配，已拒绝安装。", "Installation blocked. The app identifier does not match.")
         }
         return version
     }
@@ -161,7 +185,7 @@ struct SignedUpdate: Sendable {
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw UpdateError("解压或应用签名验证失败，已停止更新。")
+            throw UpdateError("解压或应用签名验证失败，已停止更新。", "Extraction or signature verification failed. Update stopped.")
         }
     }
 }

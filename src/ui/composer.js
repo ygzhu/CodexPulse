@@ -10,7 +10,22 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     context: true, session: true, quota: true, theme: 'system', refreshSeconds: 4
   }
   let refreshTimer
-  const labels = { context: '上下文', session: '会话统计', quota: '账号额度' }
+
+  function pick(chinese, english) {
+    return preferences.language === 'en' ? english : chinese
+  }
+
+  function coreMessage(message) {
+    if (preferences.language !== 'en' || !Object.hasOwn(preferences.coreMessages ?? {}, message)) return message
+    return preferences.coreMessages[message]
+  }
+
+  const labels = {
+    get context() { return pick('上下文', 'Context') },
+    get session() { return pick('会话统计', 'Session') },
+    get quota() { return pick('账号额度', 'Quota') }
+  }
+
   function enabledKinds() {
     return Object.keys(labels).filter(kind => preferences[kind])
   }
@@ -122,43 +137,62 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
 
   function drawRemoteNotice(mount) {
     const {remote, error} = mount.data
-    const message = remote.message || error
+    const message = coreMessage(remote.message || error)
     content.replaceChildren()
     const notice = element('section', content, 'remote-notice')
     if (remote.status === 'busy' || remote.status === 'idle') {
-      element('p', notice).textContent = message || '正在连接远程机器…'
+      element('p', notice).textContent = message || pick('正在连接远程机器…', 'Connecting to remote machine…')
       return
     }
 
     const heading = element('strong', notice)
     if (remote.disabled || remote.status === 'disabled' || remote.removed) {
-      heading.textContent = remote.removed ? '机器已移除' : '远程统计已停用'
+      heading.textContent = remote.removed
+        ? pick('机器已移除', 'Machine removed')
+        : pick('远程统计已停用', 'Remote statistics paused')
       if (message) element('p', notice).textContent = message
-      element('p', notice).textContent = '请在 Codex Pulse 的「偏好设置 → 远程机器」中管理。'
+      element('p', notice).textContent = pick(
+        '请在 Codex Pulse 的「偏好设置 → 远程机器」中管理。',
+        'Open Preferences → Remote machines in Codex Pulse to manage this machine.'
+      )
       return
     }
     const needsApproval = !remote.authorized || remote.status === 'changed' || remote.status === 'deployment'
     if (needsApproval) {
-      const titles = {changed: '需要重新授权', deployment: '需要更新远程组件'}
-      heading.textContent = titles[remote.status] || '启用远程统计'
+      const titles = {
+        changed: pick('需要重新授权', 'New approval required'),
+        deployment: pick('需要更新远程组件', 'Remote component update required')
+      }
+      heading.textContent = titles[remote.status] || pick('启用远程统计', 'Enable remote statistics')
       if (remote.status !== 'denied' && message) element('p', notice).textContent = message
-      element('p', notice).textContent = '确认后将在这台机器上安装统计组件，读取 Codex 会话日志并缓存统计结果。聊天正文保留在远端。'
+      element('p', notice).textContent = pick(
+        '确认后将在这台机器上安装统计组件，读取 Codex 会话日志并缓存统计结果。聊天正文保留在远端。',
+        'Once approved, Codex Pulse installs a helper on this machine to read session logs and cache statistics. Chat text stays on the remote machine.'
+      )
     } else {
-      const titles = {offline: '远程机器离线', auth: 'SSH 需要重新认证'}
-      heading.textContent = titles[remote.status] || '远程统计不可用'
+      const titles = {
+        offline: pick('远程机器离线', 'Remote machine offline'),
+        auth: pick('SSH 需要重新认证', 'SSH authentication required')
+      }
+      heading.textContent = titles[remote.status] || pick('远程统计不可用', 'Remote statistics unavailable')
       if (message) element('p', notice).textContent = message
-      element('p', notice).textContent = '可在 Codex Pulse 偏好设置中管理此机器。'
+      element('p', notice).textContent = pick(
+        '可在 Codex Pulse 偏好设置中管理此机器。',
+        'Manage this machine in Codex Pulse preferences.'
+      )
     }
     const actions = element('div', notice, 'remote-actions')
     if (needsApproval) {
       const cancel = element('button', actions)
       cancel.type = 'button'
-      cancel.textContent = '暂不启用'
+      cancel.textContent = pick('暂不启用', 'Not now')
       cancel.onclick = hide
     }
     const button = element('button', actions, 'primary')
     button.type = 'button'
-    button.textContent = needsApproval ? '授权并安装…' : '重试'
+    button.textContent = needsApproval
+      ? pick('授权并安装…', 'Authorize and install…')
+      : pick('重试', 'Retry')
     button.onclick = event => {
       if (!event.isTrusted || active?.mount !== mount || !button.isConnected) return
       if (currentThread(mount.model.closest(rootSelector)) !== mount.thread) return
@@ -174,16 +208,20 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     alias.textContent = data?.remote?.alias || ''
     alias.title = alias.textContent
     let message
-    if (!mount.thread && kind !== 'quota') message = '发送第一条消息后，这里会显示' + labels[kind] + '。'
-    else if (!data) message = '正在读取用量…'
-    else if (data.error) message = data.error
+    if (!mount.thread && kind !== 'quota') {
+      message = pick('发送第一条消息后，这里会显示' + labels[kind] + '。', 'Send a message to see usage for this conversation.')
+    } else if (!data) {
+      message = pick('正在读取用量…', 'Reading usage…')
+    } else if (data.error) {
+      message = coreMessage(data.error)
+    }
     if (data && remoteUnavailable(data)) {
       drawRemoteNotice(mount)
     } else if (message) {
       content.replaceChildren()
       element('p', content, 'notice').textContent = message
     } else {
-      globalThis.renderMeterCard(content, kind, data)
+      globalThis.renderMeterCard(content, kind, data, preferences)
     }
     placePanel()
   }
@@ -352,12 +390,15 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
     if (percent == null && data?.limit) percent = Math.round(100 * data.used / data.limit)
     mount.arc.setAttribute('stroke-dasharray', (percent ?? 0) + ' 100')
     mount.arc.style.opacity = percent > 0 ? '1' : '0'
-    mount.buttons.context.ariaLabel = percent == null ? '上下文' : '上下文用量 ' + percent + '%'
+    mount.buttons.context.ariaLabel = percent == null
+      ? labels.context
+      : pick('上下文用量 ', 'Context usage ') + percent + '%'
   }
 
   function createMount(model, thread) {
     const host = document.createElement('span')
     host.dataset.codexMeters = ''
+    host.lang = panel.lang
     const controls = shadow(host, controlsCSS)
     const mount = {model, thread, host, slot: model.parentElement, buttons: {}}
     for (const [kind, text] of Object.entries(labels)) {
@@ -480,10 +521,21 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
   globalThis.setMeterPreferences = next => {
     preferences = next
     if (!panel.isConnected) return
-    hide()
+    panel.lang = pick('zh-CN', 'en')
+    for (const tab of tabs.children) {
+      tab.textContent = labels[tab.dataset.kind]
+      tab.hidden = !preferences[tab.dataset.kind]
+    }
+    for (const mount of mounts.values()) {
+      mount.host.lang = panel.lang
+      mount.buttons.session.ariaLabel = labels.session
+      mount.buttons.quota.ariaLabel = labels.quota
+    }
+    if (active && !preferences[active.kind]) hide()
     clearInterval(refreshTimer)
     refreshTimer = setInterval(poll, preferences.refreshSeconds * 1000)
     reconcile()
+    if (active) draw()
   }
 
   function start() {

@@ -656,3 +656,75 @@ fn ssh_test_preserves_connection_error_until_a_dashboard_retry_refreshes_the_com
     history(&mut hosts, &fixture, 0);
     assert_eq!(*refreshes.lock().unwrap(), [TARGET]);
 }
+
+fn analysis_request(alias: &str) -> Value {
+    json!({
+        "action": "analysis",
+        "request": "statistics-window",
+        "targets": {"": "", (TARGET): alias},
+        "range": {
+            "start": 1735689600, "end": 1735776000,
+            "boundaries": [1735689600, 1735776000],
+            "previousStart": 1735603200, "salt": "ef".repeat(32)
+        }
+    })
+}
+
+#[test]
+fn analysis_excludes_mirrors_and_deduplicates_overlapping_readers() {
+    let fixture = Fixture::new();
+    fs::copy(
+        fixture.home.join("guest/.codex/state_5.sqlite"),
+        fixture.home.join(".codex/state_5.sqlite"),
+    )
+    .unwrap();
+    let mut hosts = fixture.open("fixture");
+    hosts.command(command("authorize"));
+    hosts.command(analysis_request("lab"));
+    let mirrored = fixture.latest();
+    let report = &mirrored["report"];
+    assert_eq!(report["included"], json!(["", TARGET]), "{mirrored}");
+    assert_eq!(report["current"]["requests"], 1);
+    assert_eq!(report["duplicates"], 0);
+    assert_eq!(report["projects"][0]["source"], TARGET);
+    fixture
+        .index
+        .execute(
+            "DELETE FROM settings WHERE key='thread-project-membership-host-ids'",
+            [],
+        )
+        .unwrap();
+    hosts.command(analysis_request("lab"));
+    let merged = fixture.latest();
+    let report = &merged["report"];
+    assert_eq!(report["included"], json!(["", TARGET]), "{merged}");
+    assert_eq!(report["duplicates"], 1);
+    assert_eq!(report["current"]["input"], 10000);
+    assert_eq!(report["current"]["cached"], 8000);
+    assert_eq!(report["current"]["output"], 100);
+    assert!(!merged.to_string().contains(THREAD));
+}
+
+#[test]
+fn analysis_respects_alias_pause_cancellation_and_queued_revocation() {
+    let fixture = Fixture::new();
+    let mut hosts = fixture.open("fixture");
+    hosts.command(analysis_request("lab"));
+    assert!(fixture.connections.lock().unwrap().is_empty());
+    hosts.command(command("authorize"));
+    hosts.command(analysis_request("different-alias"));
+    assert_eq!(fixture.latest()["report"]["included"], json!([]));
+    hosts
+        .commands
+        .enqueue(json!({"action":"cancelAnalysis","request":"statistics-window"}));
+    hosts.command(analysis_request("lab"));
+    assert!(fixture.latest()["report"].is_null());
+    hosts.commands.next_command();
+    hosts.commands.enqueue(command("disable"));
+    hosts.command(analysis_request("lab"));
+    assert!(fixture.latest()["report"].is_null());
+    hosts.command(hosts.commands.next_command().unwrap());
+    hosts.command(analysis_request("lab"));
+    assert_eq!(fixture.latest()["report"]["included"], json!([]));
+    assert_eq!(fixture.connections.lock().unwrap().len(), 1);
+}

@@ -7,6 +7,13 @@ struct ComposerSettings: Codable, Equatable {
     var quota = true
     var theme = "system"
     var refreshSeconds = 4
+    var language: String?
+    var coreMessages: [String: String]?
+
+    var selectedLanguage: AppLanguage {
+        get { language.flatMap(AppLanguage.init(rawValue:)) ?? .chinese }
+        set { language = newValue.rawValue }
+    }
 }
 
 struct ReminderSettings: Codable, Equatable {
@@ -15,12 +22,38 @@ struct ReminderSettings: Codable, Equatable {
     var notifications = false
 }
 
+enum HistoryIssue: String {
+    case unexpectedExit = "统计进程异常退出，请重试。"
+    case disconnected = "增强服务已断开，请重新启动并启用增强。"
+    case queryInProgress = "上次查询尚未结束。"
+    case timeout = "远程用量查询超时，请检查连接。"
+    case closed = "远程统计连接已关闭。"
+    case missingResult = "未收到远程统计结果。"
+    case machineListChanged = "机器列表已变化，请刷新后重新选择。"
+    case needsApproval = "远程统计不可用，请在偏好设置中确认这台机器的授权。"
+
+    var english: String {
+        switch self {
+        case .unexpectedExit: "Usage process exited unexpectedly. Try again."
+        case .disconnected: "Service disconnected. Restart with enhancements."
+        case .queryInProgress: "The previous query is still running."
+        case .timeout: "Remote usage query timed out. Check your connection."
+        case .closed: "Remote usage connection closed."
+        case .missingResult: "No results received from the remote machine."
+        case .machineListChanged: "Machine list changed. Refresh and select the machine again."
+        case .needsApproval: "Remote usage unavailable. Check access for this machine in Preferences."
+        }
+    }
+}
+
 struct HistoryError: Decodable, LocalizedError {
     let error: String
     let snapshot: UsageSnapshot?
     let cachedAt: Int?
     let cacheError: String?
     var errorDescription: String? { error }
+
+    init(_ issue: HistoryIssue) { self.init(issue.rawValue) }
 
     init(_ message: String, snapshot: UsageSnapshot? = nil, cachedAt: Int? = nil, cacheError: String? = nil) {
         error = message
@@ -36,27 +69,31 @@ private struct UsageQuery: Encodable, Equatable, Sendable {
     let hostId: String?
 
     func readLocalSnapshot() throws -> UsageSnapshot {
-        let task = Process()
-        let input = Pipe()
-        let output = Pipe()
-        task.executableURL = Bundle.main.resourceURL!.appendingPathComponent("bin/pulse-core")
-        task.arguments = ["history"]
-        task.standardInput = input
-        task.standardOutput = output
-        var line = try JSONEncoder().encode(self)
-        line.append(0x0A)
-        try input.fileHandleForWriting.write(contentsOf: line)
-        try input.fileHandleForWriting.close()
-        try task.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        task.waitUntilExit()
-        let decoder = JSONDecoder()
-        if let problem = try? decoder.decode(HistoryError.self, from: data) { throw problem }
-        guard task.terminationStatus == 0 else {
-            throw HistoryError("统计进程异常退出，请重试。")
-        }
-        return try decoder.decode(UsageSnapshot.self, from: data)
+        try readPulseReport("history", query: self)
     }
+}
+
+func readPulseReport<Reply: Decodable>(_ command: String, query: some Encodable) throws -> Reply {
+    let task = Process()
+    let input = Pipe()
+    let output = Pipe()
+    task.executableURL = Bundle.main.resourceURL!.appendingPathComponent("bin/pulse-core")
+    task.arguments = [command]
+    task.standardInput = input
+    task.standardOutput = output
+    var line = try JSONEncoder().encode(query)
+    line.append(0x0A)
+    try input.fileHandleForWriting.write(contentsOf: line)
+    try input.fileHandleForWriting.close()
+    try task.run()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    task.waitUntilExit()
+    let decoder = JSONDecoder()
+    if let problem = try? decoder.decode(HistoryError.self, from: data) { throw problem }
+    guard task.terminationStatus == 0 else {
+        throw HistoryError(.unexpectedExit)
+    }
+    return try decoder.decode(Reply.self, from: data)
 }
 
 struct QuotaAlert {
@@ -112,6 +149,7 @@ final class UsageMonitor: ObservableObject {
     private var timer: Timer?
     private var thread: String?
     private var reminders = ReminderSettings()
+    var language: AppLanguage = .chinese
     private var hostId: String?
     private var blockedReason: String?
     private var query: UsageQuery { UsageQuery(days: days, thread: thread, hostId: hostId) }
@@ -252,9 +290,11 @@ final class UsageMonitor: ObservableObject {
         }
         for alert in alerts where alert.reserveNotification(in: .standard, now: now) {
             let content = UNMutableNotificationContent()
-            content.title = "Codex Pulse · 额度提醒"
+            content.title = language.text("Codex Pulse · 额度提醒", "Codex Pulse · Quota alert")
             let share = (alert.window.remaining / 100).formatted(.percent.precision(.fractionLength(0...1)))
-            content.body = "当前会话记录的\(alert.window.title)额度剩余 \(share)。"
+            let period = alert.window.title(in: language)
+            content.body = language.text("当前会话记录的\(period)额度剩余 \(share)。",
+                                         "\(period) quota remaining in this conversation · \(share)")
             let request = UNNotificationRequest(identifier: alert.key, content: content, trigger: nil)
             Task {
                 do {
@@ -263,7 +303,7 @@ final class UsageMonitor: ObservableObject {
                 } catch {
                     alert.releaseFailedNotification(in: .standard)
                     if reminders.enabled && reminders.notifications && snapshot?.account == alert.account {
-                        notificationError = "通知发送失败，" + error.localizedDescription
+                        notificationError = error.localizedDescription
                     }
                 }
             }

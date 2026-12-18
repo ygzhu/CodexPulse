@@ -46,7 +46,7 @@ pub(super) fn valid_digest(digest: &str) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Catalog {
+pub(crate) struct Catalog {
     database: Option<Stamp>,
     wal: Option<Stamp>,
     pub hosts: BTreeMap<String, String>,

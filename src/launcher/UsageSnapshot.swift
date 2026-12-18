@@ -26,10 +26,10 @@ struct QuotaWindow: Decodable, Sendable, Equatable {
     let remaining: Double
     let samples: [QuotaPoint]
 
-    var title: String {
-        if minutes == 7 * 24 * 60 { return "每周" }
-        if minutes.isMultiple(of: 60) { return "\(minutes / 60) 小时" }
-        return "\(minutes) 分钟"
+    func title(in language: AppLanguage) -> String {
+        if minutes == 7 * 24 * 60 { return language.text("每周", "Weekly") }
+        if minutes.isMultiple(of: 60) { return language.text("\(minutes / 60) 小时", "\(minutes / 60)h") }
+        return language.text("\(minutes) 分钟", "\(minutes) min")
     }
 
     func isStale(at now: Date) -> Bool {

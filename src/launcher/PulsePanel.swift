@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+private struct PulseLanguageKey: EnvironmentKey {
+    static let defaultValue = AppLanguage.chinese
+}
+
+extension EnvironmentValues {
+    var pulseLanguage: AppLanguage {
+        get { self[PulseLanguageKey.self] }
+        set { self[PulseLanguageKey.self] = newValue }
+    }
+}
+
 final class PulsePanel: NSPanel {
     private let dismiss: () -> Void
     private var outsideClick: Any?
@@ -58,6 +69,7 @@ final class PulsePanel: NSPanel {
 
 struct PulseView: View {
     @ObservedObject var launcher: Launcher
+    private var language: AppLanguage { launcher.language }
     @ObservedObject var monitor: UsageMonitor
     private enum Page { case dashboard, preferences, machines }
     @State private var page = Page.dashboard
@@ -91,6 +103,8 @@ struct PulseView: View {
             Divider()
             footer
         }
+        .environment(\.locale, language.locale)
+        .environment(\.pulseLanguage, language)
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 17))
         .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.primary.opacity(0.14)))
@@ -100,8 +114,8 @@ struct PulseView: View {
         HStack(spacing: 10) {
             if page != .dashboard {
                 Button { page = .dashboard } label: { Image(systemName: "chevron.left") }
-                    .help("返回统计")
-                Text(page == .machines ? "远程机器" : "偏好设置").font(.headline)
+                    .help(language.text("返回统计", "Back to usage"))
+                Text(page == .machines ? language.text("远程机器", "Remote machines") : language.text("偏好设置", "Preferences")).font(.headline)
             } else {
                 Image(systemName: "waveform.path.ecg")
                     .font(.system(size: 15, weight: .semibold))
@@ -122,16 +136,18 @@ struct PulseView: View {
                     .foregroundStyle(launcher.pinned ? Color.accentColor : .secondary)
                     .frame(width: 22, height: 26)
             }
-            .help(launcher.pinned ? "取消固定" : "固定窗口，拖动标题栏可移动")
+            .help(launcher.pinned
+                  ? language.text("取消固定", "Unpin window")
+                  : language.text("固定窗口，拖动标题栏可移动", "Pin window and drag its title bar to move"))
             if page != .dashboard {
                 Button(action: launcher.dismissPanel) { Image(systemName: "xmark").frame(width: 22, height: 26) }
-                    .help("收起窗口")
+                    .help(language.text("收起窗口", "Close panel"))
             } else {
                 Button {
                     launcher.updateLoginItem()
                     page = .preferences
                 } label: { Image(systemName: "gearshape").frame(width: 22, height: 26) }
-                .help("偏好设置")
+                .help(language.text("偏好设置", "Preferences"))
             }
         }
         .buttonStyle(.plain)
@@ -146,7 +162,7 @@ struct PulseView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let detail = controls.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
                     if let restart = controls.restart { Button(restart, action: launcher.requestRestart) }
-                    if controls.showStandard { Button("打开原版 ChatGPT", action: launcher.openChatGPT) }
+                    if controls.showStandard { Button(language.text("打开原版 ChatGPT", "Open standard ChatGPT"), action: launcher.openChatGPT) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
@@ -154,30 +170,34 @@ struct PulseView: View {
             }
             sourcePicker
             if let message = monitor.notificationError {
-                Text(message).foregroundStyle(.orange).padding(.horizontal)
+                Text(language.text("通知发送失败，", "Notification failed · ") + message)
+                    .foregroundStyle(.orange).padding(.horizontal)
             }
             if let message = monitor.cacheError {
-                Text(message).font(.callout).foregroundStyle(.orange).padding(.horizontal)
+                Text(language.historyMessage(message)).font(.callout).foregroundStyle(.orange).padding(.horizontal)
             }
             if let error = monitor.error, launcher.dashboardHostId != nil {
-                remoteNotice(error)
+                remoteNotice(language.historyMessage(error))
             } else if let error = monitor.error {
                 VStack(spacing: 10) {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("重新读取", action: monitor.retry)
+                    Text(language.historyMessage(error)).foregroundStyle(.secondary)
+                    Button(language.text("重新读取", "Refresh"), action: monitor.retry)
                 }.padding()
             }
             if let snapshot = monitor.snapshot {
                 UsageView(snapshot: snapshot, days: $monitor.days, refresh: monitor.refresh,
                           remote: launcher.dashboardHostId != nil)
             } else if monitor.error == nil {
-                ProgressView("正在读取用量…").controlSize(.small).padding(.vertical, 60)
+                ProgressView(language.text("正在读取用量…", "Loading usage…")).controlSize(.small).padding(.vertical, 60)
             } else if dashboardMachine?.canRead == true {
                 VStack(spacing: 12) {
                     UsagePeriodPicker(days: $monitor.days)
-                    Label("此时段暂无离线统计", systemImage: "clock.arrow.circlepath")
+                    Label(language.text("此时段暂无离线统计", "No offline data for this period"), systemImage: "clock.arrow.circlepath")
                         .font(.headline)
-                    Text("成功读取后会在本机保存汇总，可切换时段查看已有记录。")
+                    Text(language.text(
+                        "成功读取后会在本机保存汇总，可切换时段查看已有记录。",
+                        "After a successful refresh, your Mac saves a summary. Try another period for existing data."
+                    ))
                         .font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -193,12 +213,14 @@ struct PulseView: View {
         let color = target?.statusColor ?? .orange
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label(target?.statusLabel ?? "远程统计不可用", systemImage: target?.statusIcon ?? "exclamationmark.triangle")
+                let status = target?.statusLabel(in: language)
+                    ?? language.text("远程统计不可用", "Remote usage unavailable")
+                Label(status, systemImage: target?.statusIcon ?? "exclamationmark.triangle")
                     .font(.headline)
                     .foregroundStyle(color)
                 Spacer()
-                if let last = target?.lastConnection {
-                    Text("上次连接 " + last).font(.caption).foregroundStyle(.secondary)
+                if let last = target?.lastConnection(in: language) {
+                    Text(last).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Text(verbatim: error).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -207,26 +229,32 @@ struct PulseView: View {
                     if target.status == .busy {
                         ProgressView().controlSize(.small)
                     } else if target.isDisabled && target.canRead {
-                        Button("恢复使用") { launcher.toggleRemoteAccess(target) }
+                        Button(language.text("恢复使用", "Resume")) { launcher.toggleRemoteAccess(target) }
                     } else if target.status == .deployment {
-                        Button("重新部署…") { launcher.confirmAuthorization(target) }
+                        Button(language.text("重新部署…", "Redeploy…")) { launcher.confirmAuthorization(target) }
                     } else if target.canRead {
-                        Button(target.canReconnect ? "重新连接" : "重新读取", action: monitor.retry)
+                        let retryLabel = target.canReconnect
+                            ? language.text("重新连接", "Reconnect")
+                            : language.text("重新读取", "Refresh")
+                        Button(retryLabel, action: monitor.retry)
                             .buttonStyle(.borderedProminent)
                     } else if target.canAuthorize {
-                        Button("授权并安装…") { launcher.confirmAuthorization(target) }
+                        Button(language.text("授权并安装…", "Authorize and install…")) { launcher.confirmAuthorization(target) }
                     }
                 }
-                Button("切换本机") { launcher.source = .local }
-                Button("管理机器") { page = .machines }
+                Button(language.text("切换本机", "Use this Mac")) { launcher.source = .local }
+                Button(language.text("管理机器", "Manage hosts")) { page = .machines }
             }
             .controlSize(.small)
             if let savedAt = monitor.cachedAt {
                 Divider()
-                Label("离线缓存 · " + savedAt.formatted(date: .abbreviated, time: .shortened),
+                Label(language.text("离线缓存 · ", "Offline data · ") + language.dateAndTime(savedAt),
                       systemImage: "clock.arrow.circlepath")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("统计时段以缓存时间为准，不显示实时额度，也不会触发提醒。")
+                Text(language.text(
+                    "统计时段以缓存时间为准，不显示实时额度，也不会触发提醒。",
+                    "The period ends at the saved time. Offline data excludes live quota and never triggers alerts."
+                ))
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -245,16 +273,21 @@ struct PulseView: View {
 
     private var sourcePicker: some View {
         let current = launcher.currentHostId.flatMap(launcher.machine)
-        let name = current?.sourceLabel ?? (launcher.currentHostId == nil ? "本机" : "远程机器")
-        let currentLabel = launcher.controls.resolvingSource ? "正在识别" : name
-        return Picker("统计来源", selection: $launcher.source) {
-            Text("跟随会话 · " + currentLabel).tag(DashboardSource.current)
-            Text("本机").tag(DashboardSource.local)
+        let defaultName = launcher.currentHostId == nil
+            ? language.text("本机", "This Mac")
+            : language.text("远程机器", "Remote machines")
+        let name = current?.sourceLabel(in: language) ?? defaultName
+        let currentLabel = launcher.controls.resolvingSource ? language.text("正在识别", "Detecting") : name
+        return Picker(language.text("统计来源", "Source"), selection: $launcher.source) {
+            Text(language.text("跟随会话 · ", "Follow chat · ") + currentLabel).tag(DashboardSource.current)
+            Text(language.text("本机", "This Mac")).tag(DashboardSource.local)
             ForEach(launcher.machines.filter(\.canRead)) { machine in
-                Text(verbatim: machine.sourceLabel).tag(DashboardSource.remote(machine.id))
+                Text(verbatim: machine.sourceLabel(in: language)).tag(DashboardSource.remote(machine.id))
             }
             if case let .remote(id) = launcher.source, dashboardMachine?.canRead != true {
-                Text(verbatim: dashboardMachine?.sourceLabel ?? "远程机器 · 不可用").tag(DashboardSource.remote(id))
+                let unavailable = language.text("远程机器 · 不可用", "Remote · Unavailable")
+                Text(verbatim: dashboardMachine?.sourceLabel(in: language) ?? unavailable)
+                    .tag(DashboardSource.remote(id))
             }
         }
         .font(.callout)
@@ -265,7 +298,17 @@ struct PulseView: View {
     private var footer: some View {
         HStack {
             if let primary = launcher.controls.primary {
-                Button(action: launcher.openClient) { Label(primary, systemImage: "arrow.up.forward.app") }
+                Button(action: launcher.openClient) {
+                    ViewThatFits(in: .horizontal) {
+                        Label(primary, systemImage: "arrow.up.forward.app").fixedSize()
+                        Image(systemName: "arrow.up.forward.app").accessibilityLabel(primary)
+                    }
+                }
+                .help(primary)
+            }
+            Spacer()
+            Button(action: launcher.showAnalysis) {
+                Label(language.text("详细统计", "Analytics"), systemImage: "chart.bar.xaxis")
             }
             Spacer()
             Button(action: launcher.requestQuit) { Label(launcher.controls.quit, systemImage: "power") }
@@ -278,5 +321,5 @@ struct PulseView: View {
 }
 
 private extension RemoteMachine {
-    var sourceLabel: String { alias + " · " + statusLabel }
+    func sourceLabel(in language: AppLanguage) -> String { alias + " · " + statusLabel(in: language) }
 }

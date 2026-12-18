@@ -72,7 +72,20 @@ async function stylesheet(name) {
   return response.text()
 }
 
-globalThis.installMeter(await stylesheet('composer.css'), await stylesheet('cards.css'))
+const language = new URLSearchParams(location.search).get('lang') === 'zh-CN' ? 'zh-CN' : 'en'
+document.documentElement.lang = language
+if (language === 'zh-CN') {
+  document.title = 'Codex Pulse · 示例数据'
+  document.querySelector('.effort').textContent = '高'
+}
+globalThis.installMeter(await stylesheet('composer.css'), await stylesheet('cards.css'), {
+  context: true,
+  session: true,
+  quota: true,
+  theme: 'system',
+  refreshSeconds: 4,
+  language
+})
 const initial = location.hash.slice(1)
 if (initial) {
   const controls = document.querySelector('[data-codex-meters]').shadowRoot

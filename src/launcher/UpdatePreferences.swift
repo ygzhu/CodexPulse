@@ -15,7 +15,8 @@ final class SoftwareUpdater: ObservableObject {
     @Published private(set) var checked: Date?
     @Published private(set) var available: PulseRelease?
     @Published private(set) var notes = ""
-    @Published private(set) var message = ""
+    @Published private(set) var message: AppMessage?
+    @Published private(set) var loadingNotes = false
     @Published private(set) var checking = false
     @Published private(set) var progress: Double?
     @Published private(set) var dismissed = false
@@ -35,9 +36,14 @@ final class SoftwareUpdater: ObservableObject {
                     notes = defaults.string(forKey: "updateNotes") ?? ""
                 }
             } catch {
-                message = error.localizedDescription
+                message = updateMessage(error)
             }
         }
+    }
+
+    private func updateMessage(_ error: Error) -> AppMessage {
+        if let update = error as? UpdateError { return update.message }
+        return AppMessage(error.localizedDescription, error.localizedDescription)
     }
 
     func schedule() {
@@ -56,7 +62,7 @@ final class SoftwareUpdater: ObservableObject {
     func check(_ reason: CheckReason = .automatic) {
         guard !checking, progress == nil else { return }
         checking = true
-        message = ""
+        message = nil
         defaults.set(Date(), forKey: "updateAttempt")
         Task {
             defer {
@@ -70,24 +76,32 @@ final class SoftwareUpdater: ObservableObject {
                 defaults.set(checked, forKey: "lastUpdateCheck")
                 let skipped = defaults.string(forKey: "skippedUpdate") == latest.tag
                 if newer && (reason == .manual || !skipped) {
-                    notes = "正在读取更新说明…"
+                    if available != latest { notes = "" }
                     available = latest
                     dismissed = false
-                    do {
-                        notes = String(try await latest.notes(using: session).prefix(1200))
-                    } catch {
-                        notes = "更新说明加载失败，请查看发布页。"
+                    if notes.isEmpty || notes == "更新说明加载失败，请查看发布页。" {
+                        loadingNotes = true
+                        do {
+                            notes = String(try await latest.notes(using: session).prefix(1200))
+                        } catch {
+                            notes = ""
+                            message = updateMessage(error)
+                        }
+                        loadingNotes = false
                     }
                 } else {
                     available = nil
                     notes = ""
-                    message = newer ? "已跳过 \(latest.tag)" : "当前已是最新版本"
+                    message = newer
+                        ? AppMessage("已跳过 \(latest.tag)", "Skipped \(latest.tag)")
+                        : AppMessage("当前已是最新版本", "You’re up to date.")
                 }
                 defaults.set(available?.version, forKey: "availableUpdate")
                 defaults.set(notes, forKey: "updateNotes")
                 defaults.set(dismissed, forKey: "dismissedUpdate")
             } catch {
-                message = "检查失败 · " + error.localizedDescription
+                let detail = updateMessage(error)
+                message = AppMessage("检查失败 · " + detail.chinese, "Check failed · " + detail.english)
             }
         }
     }
@@ -102,30 +116,40 @@ final class SoftwareUpdater: ObservableObject {
         defaults.set(available.tag, forKey: "skippedUpdate")
         defaults.removeObject(forKey: "availableUpdate")
         self.available = nil
-        message = "已跳过 \(available.tag)，手动检查可再次查看。"
+        message = AppMessage("已跳过 \(available.tag)，手动检查可再次查看。", "Skipped \(available.tag). Check manually to see it again.")
     }
 
     func install(launcher: Launcher) {
         guard let available, !checking, progress == nil else { return }
         guard launcher.canInstallUpdate else {
-            message = "请先保存工作，按 ⌘Q 退出 ChatGPT，保留 Codex Pulse 运行，再点安装。"
+            message = AppMessage(
+                "请先保存工作，按 ⌘Q 退出 ChatGPT，保留 Codex Pulse 运行，再点安装。",
+                "Save your work, press ⌘Q to quit ChatGPT, keep Codex Pulse open, then click Install."
+            )
             return
         }
+        let language = launcher.language
         let alert = NSAlert()
-        alert.messageText = "下载并安装 Codex Pulse \(available.tag)？"
-        alert.informativeText = "校验通过后将替换本机应用并退出 Codex Pulse。重新打开应用即可使用新版。设置、历史和 SSH 授权会保留。"
-        alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "下载并安装")
+        alert.messageText = language.text(
+            "下载并安装 Codex Pulse \(available.tag)？",
+            "Download and install Codex Pulse \(available.tag)?"
+        )
+        alert.informativeText = language.text(
+            "校验通过后将替换本机应用并退出 Codex Pulse。重新打开应用即可使用新版。设置、历史和 SSH 授权会保留。",
+            "After verification, Codex Pulse will replace the app and quit. Reopen it to use the update. Your settings, history and SSH permissions will be preserved."
+        )
+        alert.addButton(withTitle: language.text("取消", "Cancel"))
+        alert.addButton(withTitle: language.text("下载并安装", "Download and install"))
         alert.window.level = .modalPanel
         NSApp.activate()
         guard alert.runModal() == .alertSecondButtonReturn, launcher.canInstallUpdate else { return }
         guard let encoded = Bundle.main.object(forInfoDictionaryKey: "PulseUpdatePublicKey") as? String,
               let key = Data(base64Encoded: encoded) else {
-            message = "应用缺少更新公钥，无法安装。"
+            message = AppMessage("应用缺少更新公钥，无法安装。", "Cannot install the update. The public key is missing.")
             return
         }
         progress = 0
-        message = ""
+        message = nil
         let target = Bundle.main.bundleURL
         Task {
             defer {
@@ -137,13 +161,14 @@ final class SoftwareUpdater: ObservableObject {
                     Task { @MainActor in
                         guard let self, let previous = self.progress, fraction > previous else { return }
                         self.progress = fraction
-                        if fraction == 1 { self.message = "正在验证应用并安装…" }
+                        if fraction == 1 { self.message = AppMessage("正在验证应用并安装…", "Verifying and installing…") }
                     }
                 }
                 NSWorkspace.shared.activateFileViewerSelecting([target])
                 NSApp.terminate(nil)
             } catch {
-                message = "更新失败 · " + error.localizedDescription
+                let detail = updateMessage(error)
+                message = AppMessage("更新失败 · " + detail.chinese, "Update failed · " + detail.english)
             }
         }
     }
@@ -151,15 +176,16 @@ final class SoftwareUpdater: ObservableObject {
 
 struct UpdateNotice: View {
     @ObservedObject var updater: SoftwareUpdater
+    @Environment(\.pulseLanguage) private var language
     let show: () -> Void
 
     var body: some View {
         if let release = updater.available, !updater.dismissed {
             HStack {
-                Button("发现新版 \(release.tag) · 查看更新", action: show)
+                Button(language.text("发现新版 \(release.tag) · 查看更新", "Update available · View \(release.tag)"), action: show)
                     .buttonStyle(.link)
                 Spacer()
-                Button("稍后", action: updater.later).buttonStyle(.plain)
+                Button(language.text("稍后", "Later"), action: updater.later).buttonStyle(.plain)
             }
             .font(.callout)
             .padding(.horizontal, 16)
@@ -171,47 +197,65 @@ struct UpdateNotice: View {
 
 struct UpdatePreferences: View {
     @ObservedObject var updater: SoftwareUpdater
+    @Environment(\.pulseLanguage) private var language
     let launcher: Launcher
+
+    private var releaseNotes: String {
+        if updater.loadingNotes { return language.text("正在读取更新说明…", "Loading release notes…") }
+        if updater.notes.isEmpty || updater.notes == "更新说明加载失败，请查看发布页。" {
+            return language.text("更新说明加载失败，请查看发布页。", "Could not load notes. See the release page.")
+        }
+        return updater.notes
+    }
 
     var body: some View {
         HStack {
-            Text("每天自动检查正式版")
+            let label = language.text("每天自动检查正式版", "Check for stable updates daily")
+            Text(label)
             Spacer()
-            Toggle("每天自动检查正式版", isOn: $updater.automatic).labelsHidden()
+            Toggle(label, isOn: $updater.automatic).labelsHidden()
         }
         HStack {
-            Text("当前 v" + updater.currentVersion)
+            Text(language.text("当前 v", "Installed v") + updater.currentVersion)
             Spacer()
-            Button(updater.checking ? "正在检查…" : "检查更新") { updater.check(.manual) }
+            let label = updater.checking
+                ? language.text("正在检查…", "Checking…")
+                : language.text("检查更新", "Check for updates")
+            Button(label) { updater.check(.manual) }
                 .disabled(updater.checking || updater.progress != nil)
         }
         if let date = updater.checked {
-            Text("上次检查 · " + date.formatted(date: .abbreviated, time: .shortened))
+            Text(language.text("上次检查 · ", "Last checked · ") + language.dateAndTime(date))
                 .font(.caption).foregroundStyle(.secondary)
         }
         if let release = updater.available {
             Divider()
             HStack {
-                Text("新版 " + release.tag).bold()
+                Text(language.text("新版 ", "Available ") + release.tag).bold()
                 Spacer()
-                Link("发布页 ↗", destination: release.page)
+                Link(language.text("发布页 ↗", "Release page ↗"), destination: release.page)
             }
-            Text(verbatim: updater.notes).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: releaseNotes)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
             if let progress = updater.progress {
                 ProgressView(value: progress)
-                Text("下载进度 " + progress.formatted(.percent)).font(.caption)
+                Text(language.text("下载进度 ", "Downloading · ") + progress.formatted(.percent)).font(.caption)
             } else {
                 HStack {
-                    Button("下载并安装…") { updater.install(launcher: launcher) }
+                    Button(language.text("下载并安装…", "Download and install…")) { updater.install(launcher: launcher) }
                         .buttonStyle(.borderedProminent)
-                    Button("跳过此版本", action: updater.skip)
+                    Button(language.text("跳过此版本", "Skip this version"), action: updater.skip)
                 }.disabled(updater.checking)
             }
         }
-        if !updater.message.isEmpty {
-            Text(updater.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+        if let message = updater.message {
+            Text(message.text(in: language)).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
-        Text("仅向 GitHub 查询版本与更新说明。确认后才下载安装包，并校验发布签名和 SHA-256。")
+        Text(language.text(
+            "仅向 GitHub 查询版本与更新说明。确认后才下载安装包，并校验发布签名和 SHA-256。",
+            "Checks GitHub for releases and notes. Downloads require confirmation. Codex Pulse then verifies the signature and SHA-256 checksum."
+        ))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

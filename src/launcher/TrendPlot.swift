@@ -15,8 +15,10 @@ struct TrendAxis {
     let ticks: [Double]
     let label: (Double) -> String
 
-    static let quota = TrendAxis(title: "剩余额度", maximum: 100, ticks: []) {
-        String(format: "%.1f%%", $0)
+    static func quota(in language: AppLanguage) -> TrendAxis {
+        TrendAxis(title: language.text("剩余额度", "Quota left"), maximum: 100, ticks: []) {
+            String(format: "%.1f%%", $0)
+        }
     }
 
     static func tokens(peak: Int) -> TrendAxis {
@@ -62,6 +64,7 @@ struct TrendPlot<Sample>: View, AXChartDescriptorRepresentable {
     let lines: [TrendLine<Sample>]
     let axis: TrendAxis
     @Binding var hovered: Int?
+    var language: AppLanguage = .chinese
 
     var body: some View {
         HStack(spacing: 5) {
@@ -150,7 +153,7 @@ struct TrendPlot<Sample>: View, AXChartDescriptorRepresentable {
         let labels = samples.map(timeLabel)
         let first = times.first ?? 0
         let last = max(times.last ?? first, first + 1)
-        let dates = AXNumericDataAxisDescriptor(title: "时间", range: first...last, gridlinePositions: []) { value in
+        let dates = AXNumericDataAxisDescriptor(title: language.text("时间", "Time"), range: first...last, gridlinePositions: []) { value in
             let nearest = times.indices.min { earlier, later in
                 abs(times[earlier] - value) < abs(times[later] - value)
             }

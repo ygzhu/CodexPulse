@@ -1,10 +1,5 @@
 import SwiftUI
 
-private func sampleTime(_ timestamp: Int) -> String {
-    Date(timeIntervalSince1970: TimeInterval(timestamp))
-        .formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().locale(Locale(identifier: "zh_CN")))
-}
-
 private extension View {
     func usageTile() -> some View {
         background(Color(nsColor: .controlBackgroundColor).opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
@@ -13,14 +8,15 @@ private extension View {
 }
 
 struct UsagePeriodPicker: View {
+    @Environment(\.pulseLanguage) private var language
     @Binding var days: Int
 
     var body: some View {
-        Picker("统计时段", selection: $days) {
-            Text("今日").tag(1)
-            Text("近 7 天").tag(7)
-            Text("近 30 天").tag(30)
-            Text("全部").tag(0)
+        Picker(language.text("统计时段", "Reporting period"), selection: $days) {
+            Text(language.text("今日", "Today")).tag(1)
+            Text(language.text("近 7 天", "7 days")).tag(7)
+            Text(language.text("近 30 天", "30 days")).tag(30)
+            Text(language.text("全部", "All")).tag(0)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -30,6 +26,7 @@ struct UsagePeriodPicker: View {
 
 struct UsageView: View {
     let snapshot: UsageSnapshot
+    @Environment(\.pulseLanguage) private var language
     @Binding var days: Int
     let refresh: () -> Void
     let remote: Bool
@@ -46,21 +43,26 @@ struct UsageView: View {
             }
             VStack(spacing: 7) {
                 HStack(spacing: 8) {
-                    metric("累计 Token", tokenCount(snapshot.input + snapshot.output), "square.stack.3d.up", .blue)
-                    metric("缓存命中率", cacheRate, "bolt.fill", .green)
+                    metric(language.text(
+                        "累计 Token",
+                        "Total tokens"
+                    ), tokenCount(snapshot.input + snapshot.output), "square.stack.3d.up", .blue)
+                    metric(language.text("缓存命中率", "Cache hit rate"), cacheRate, "bolt.fill", .green)
                 }
                 HStack(spacing: 8) {
-                    metric("平均速度", averageSpeed, "gauge.with.dots.needle.67percent", .orange)
+                    metric(language.text("平均速度", "Average speed"), averageSpeed, "gauge.with.dots.needle.67percent", .orange)
                     if let requests = snapshot.requests {
-                        metric("会话 / 模型请求", "\(snapshot.sessions.formatted()) / \(requests.formatted())",
+                        let counts = "\(snapshot.sessions.formatted()) / \(requests.formatted())"
+                        metric(language.text("会话 / 模型请求", "Sessions / requests"), counts,
                                "bubble.left.and.bubble.right.fill", .indigo)
                     } else {
-                        metric("会话数量", snapshot.sessions.formatted(), "bubble.left.and.bubble.right.fill", .indigo)
+                        metric(language.text("会话数量", "Sessions"), snapshot.sessions.formatted(),
+                               "bubble.left.and.bubble.right.fill", .indigo)
                     }
                 }
             }
             if snapshot.buckets.isEmpty {
-                Text("这段时间没有可统计的请求。")
+                Text(language.text("这段时间没有可统计的请求。", "No requests recorded for this period."))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 22)
@@ -71,13 +73,22 @@ struct UsageView: View {
             }
             if !snapshot.models.isEmpty { models }
             Text(remote
-                 ? "按远程机器的时区汇总各账号的主会话，含归档。缓存复用已计入输入量。"
-                 : "汇总本机各账号的主会话，含归档。缓存复用已计入输入量。")
+                 ? language.text(
+                     "按远程机器的时区汇总各账号的主会话，含归档。缓存复用已计入输入量。",
+                     "Main conversations across accounts, including archives, in the remote time zone. Input includes cached tokens."
+                 )
+                 : language.text(
+                     "汇总本机各账号的主会话，含归档。缓存复用已计入输入量。",
+                     "Main chats for all accounts, including archives. Input includes cache."
+                 ))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if snapshot.skipped > 0 {
-                Label("有 \(snapshot.skipped) 份日志不可用，统计仅含可读取的记录。", systemImage: "info.circle")
+                Label(language.text(
+                    "有 \(snapshot.skipped) 份日志不可用，统计仅含可读取的记录。",
+                    "Unavailable logs · \(snapshot.skipped). Only readable logs are counted."
+                ), systemImage: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -89,8 +100,8 @@ struct UsageView: View {
     }
 
     private var periodTitle: String {
-        if snapshot.source == "offline" { return "离线统计" }
-        return remote ? "远程用量" : "本机用量"
+        if snapshot.source == "offline" { return language.text("离线统计", "Offline usage") }
+        return remote ? language.text("远程用量", "Remote usage") : language.text("本机用量", "Mac usage")
     }
 
     private var cacheRate: String {
@@ -133,27 +144,30 @@ struct UsageView: View {
                     showsQuotaTrends.toggle()
                 } label: {
                     HStack(spacing: 5) {
-                        Text("剩余额度").font(.headline).foregroundStyle(.primary)
+                        Text(language.text("剩余额度", "Quota left")).font(.headline).foregroundStyle(.primary)
                         if !snapshot.quotas.isEmpty { chevron(expanded: showsQuotaTrends) }
                     }
                 }
                 .buttonStyle(.plain)
                 .disabled(snapshot.quotas.isEmpty)
-                .help("查看额度变化和消耗速度")
+                .help(language.text("查看额度变化和消耗速度", "Show quota trend and usage rate"))
                 Spacer(minLength: 0)
                 if let latest = snapshot.quotas.first {
-                    Text(verified ? "当前会话" : "日志记录 · 账号未确认").foregroundStyle(.secondary)
-                    Text(sampleTime(latest.at)).foregroundStyle(.secondary)
+                    let source = verified
+                        ? language.text("当前会话", "Current chat")
+                        : language.text("日志记录 · 账号未确认", "Log · Unverified")
+                    Text(source).foregroundStyle(.secondary)
+                    Text(language.sampleTime(latest.at)).foregroundStyle(.secondary)
                 }
                 Button(action: refresh) {
                     Image(systemName: "arrow.clockwise").font(.body).frame(width: 18, height: 18)
                 }
                 .buttonStyle(.borderless)
-                .help("重新读取用量")
+                .help(language.text("重新读取用量", "Refresh usage"))
             }
             .font(.caption)
             if snapshot.quotas.isEmpty {
-                Text("暂未找到可用的额度记录。").font(.callout).foregroundStyle(.secondary)
+                Text(language.text("暂未找到可用的额度记录。", "No quota data available yet.")).font(.callout).foregroundStyle(.secondary)
             } else {
                 // Staleness and daily budgets age even when the log has no new records.
                 TimelineView(.everyMinute) { _ in
@@ -176,9 +190,12 @@ struct UsageView: View {
                 showsModels.toggle()
             } label: {
                 HStack {
-                    Text("模型使用分布").font(.headline)
+                    Text(language.text("模型使用分布", "Model usage")).font(.headline)
                     Spacer()
-                    Text("\(snapshot.models.count) 个模型").font(.caption).foregroundStyle(.secondary)
+                    let count = snapshot.models.count
+                    let englishCount = count == 1 ? "1 model" : "\(count) models"
+                    Text(language.text("\(count) 个模型", englishCount))
+                        .font(.caption).foregroundStyle(.secondary)
                     chevron(expanded: showsModels)
                 }
                 .contentShape(Rectangle())
@@ -186,11 +203,12 @@ struct UsageView: View {
             .buttonStyle(.plain)
             ForEach(visible, id: \.name) { model in
                 HStack(spacing: 8) {
-                    Text(model.name)
+                    let name = localizedCoreMessage(model.name, language: language.rawValue)
+                    Text(name)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .help(model.name)
+                        .help(name)
                     if showsModels { Text(tokenCount(model.tokens)).foregroundStyle(.secondary) }
                     if total > 0 {
                         let share = Double(model.tokens) / Double(total)
@@ -229,6 +247,7 @@ private struct ShareBar: View {
 }
 
 private struct QuotaRow: View {
+    @Environment(\.pulseLanguage) private var language
     let quota: QuotaWindow
     let verified: Bool
     let expanded: Bool
@@ -238,13 +257,14 @@ private struct QuotaRow: View {
         let stale = quota.isStale(at: now)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(quota.title).fontWeight(.medium)
-                if stale && quota.resetsAt != nil { Text("已过期").foregroundStyle(.orange).font(.caption) }
+                Text(quota.title(in: language)).fontWeight(.medium)
+                if stale && quota.resetsAt != nil { Text(language.text("已过期", "Expired")).foregroundStyle(.orange).font(.caption) }
                 Spacer()
                 if let reset = quota.resetsAt {
-                    Text(sampleTime(reset) + " 重置").font(.caption).foregroundStyle(.secondary)
+                    let timestamp = language.sampleTime(reset)
+                    Text(language.text("\(timestamp) 重置", "Resets \(timestamp)")).font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("重置时间未知").font(.caption).foregroundStyle(.secondary)
+                    Text(language.text("重置时间未知", "Reset time unknown")).font(.caption).foregroundStyle(.secondary)
                 }
                 Text(quota.remaining / 100, format: .percent.precision(.fractionLength(0...1)))
                     .fontWeight(.semibold)
@@ -255,7 +275,10 @@ private struct QuotaRow: View {
             if verified && !stale, let reset = quota.resetsAt {
                 let daysLeft = (Double(reset) - now.timeIntervalSince1970) / 86_400
                 if daysLeft >= 1 {
-                    Text("按剩余时间均分，每日可用 " + String(format: "%.1f%%", quota.remaining / daysLeft))
+                    Text(language.text(
+                        "按剩余时间均分，每日可用 ",
+                        "Daily budget until reset · "
+                    ) + String(format: "%.1f%%", quota.remaining / daysLeft))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -273,9 +296,11 @@ private struct QuotaRow: View {
     }
 
     private func forecast(now: Date) -> String {
-        guard verified else { return "账号未确认，仅显示历史记录。" }
-        guard !quota.isStale(at: now), let reset = quota.resetsAt else { return "等待新的额度记录。" }
-        guard quota.remaining > 0 else { return "本周期额度已用尽。" }
+        guard verified else { return language.text("账号未确认，仅显示历史记录。", "Unverified account. Showing history only.") }
+        guard !quota.isStale(at: now), let reset = quota.resetsAt else {
+            return language.text("等待新的额度记录。", "Waiting for a new quota sample.")
+        }
+        guard quota.remaining > 0 else { return language.text("本周期额度已用尽。", "Quota exhausted for this period.") }
 
         // Avoid extrapolating short bursts or a change in the available allowance.
         let minimumSpanMs = 10 * 60 * 1_000
@@ -283,23 +308,38 @@ private struct QuotaRow: View {
               last.atMs - first.atMs >= minimumSpanMs,
               zip(quota.samples, quota.samples.dropFirst()).allSatisfy({ earlier, later in
                   earlier.remaining >= later.remaining
-              }) else { return "缺少连续样本，暂不预测耗尽时间。" }
+              }) else {
+            return language.text("缺少连续样本，暂不预测耗尽时间。", "Not enough consecutive samples to estimate depletion.")
+        }
         let elapsedHours = Double(last.atMs - first.atMs) / 3_600_000
         let perHour = (first.remaining - last.remaining) / elapsedHours
-        guard perHour > 0 else { return "采样期间额度未下降。" }
+        guard perHour > 0 else { return language.text("采样期间额度未下降。", "Quota did not decrease during sampling.") }
         let exhaustion = Double(last.at) + last.remaining * 3_600 / perHour
-        let rate = perHour < 0.1 ? "不足 0.1" : String(format: "约 %.1f", perHour)
-        let pace = "每小时消耗\(rate) 个百分点"
-        if exhaustion >= Double(reset) { return pace + "，预计可用至重置。" }
-        if exhaustion <= now.timeIntervalSince1970 { return pace + "，等待新记录。" }
-        return pace + "，预计 " + sampleTime(Int(exhaustion)) + " 耗尽。"
+        let rate = perHour < 0.1
+            ? language.text("不足 0.1", "Under 0.1")
+            : String(format: language.text("约 %.1f", "About %.1f"), perHour)
+        let pace = language.text("每小时消耗\(rate) 个百分点", "\(rate) percentage points per hour")
+        if exhaustion >= Double(reset) {
+            return pace + language.text("，预计可用至重置。", ". Expected to last until reset.")
+        }
+        if exhaustion <= now.timeIntervalSince1970 {
+            return pace + language.text("，等待新记录。", ". Waiting for a new sample.")
+        }
+        let estimate = language.sampleTime(Int(exhaustion))
+        return pace + language.text("，预计 \(estimate) 耗尽。", ". Estimated depletion at \(estimate).")
     }
 }
 
-private enum TokenSeries: String, CaseIterable {
-    case input = "输入"
-    case output = "输出"
-    case cached = "缓存复用"
+private enum TokenSeries: CaseIterable {
+    case input, output, cached
+
+    func name(in language: AppLanguage) -> String {
+        switch self {
+        case .input: language.text("输入", "Input")
+        case .output: language.text("输出", "Output")
+        case .cached: language.text("缓存复用", "Cached")
+        }
+    }
 
     var color: Color {
         switch self {
@@ -321,11 +361,12 @@ private enum TokenSeries: String, CaseIterable {
 private struct UsageTrend: View {
     let buckets: [UsageBucket]
     let days: Int
+    @Environment(\.pulseLanguage) private var language
     @State private var hovered: Int?
 
     private func label(_ bucket: UsageBucket) -> String {
         let date = Date(timeIntervalSince1970: Double(bucket.at))
-        var style = Date.FormatStyle().locale(Locale(identifier: "zh_CN"))
+        var style = Date.FormatStyle().locale(language.locale)
         if let offset = bucket.utcOffsetSeconds, let zone = TimeZone(secondsFromGMT: offset) {
             style.timeZone = zone
         }
@@ -340,7 +381,7 @@ private struct UsageTrend: View {
         let selection = buckets.first { $0.at == hovered }
         VStack(spacing: 7) {
             HStack {
-                Text("Token 消耗趋势").font(.headline)
+                Text(language.text("Token 消耗趋势", "Token usage")).font(.headline)
                 Spacer()
                 if let selection {
                     Text(label(selection))
@@ -353,18 +394,18 @@ private struct UsageTrend: View {
                 max(largest, bucket.input, bucket.output, bucket.cached ?? 0)
             }
             let lines = TokenSeries.allCases.map { series in
-                TrendLine<UsageBucket>(name: series.rawValue, color: series.color) { bucket in
+                TrendLine<UsageBucket>(name: series.name(in: language), color: series.color) { bucket in
                     series.count(in: bucket).map(Double.init)
                 }
             }
             TrendPlot(samples: buckets, time: \.at, timeLabel: label, lines: lines,
-                      axis: .tokens(peak: peak), hovered: $hovered)
+                      axis: .tokens(peak: peak), hovered: $hovered, language: language)
                 .frame(height: 76)
             HStack {
                 ForEach(TokenSeries.allCases, id: \.self) { series in
                     HStack(spacing: 4) {
                         Circle().fill(series.color).frame(width: 6, height: 6)
-                        Text(series.rawValue).foregroundStyle(.secondary)
+                        Text(series.name(in: language)).foregroundStyle(.secondary)
                         if let selection {
                             Text(series.count(in: selection).map(tokenCount) ?? "—")
                                 .fontWeight(.medium)
@@ -382,18 +423,22 @@ private struct UsageTrend: View {
 
 private struct QuotaTrend: View {
     let samples: [QuotaPoint]
+    @Environment(\.pulseLanguage) private var language
     @State private var hovered: Int?
 
     var body: some View {
         VStack(spacing: 3) {
-            let remaining = TrendLine<QuotaPoint>(name: "剩余额度", color: .blue) { $0.remaining }
-            TrendPlot(samples: samples, time: \.atMs, timeLabel: { sampleTime($0.at) },
-                      lines: [remaining], axis: .quota, hovered: $hovered)
+            let axis = TrendAxis.quota(in: language)
+            let remaining = TrendLine<QuotaPoint>(name: axis.title, color: .blue) { $0.remaining }
+            TrendPlot(samples: samples, time: \.atMs, timeLabel: { language.sampleTime($0.at) },
+                      lines: [remaining], axis: axis, hovered: $hovered, language: language)
                 .frame(height: 48)
             if let selected = samples.first(where: { $0.atMs == hovered }) {
-                Text(sampleTime(selected.at) + String(format: " · 剩余 %.1f%%", selected.remaining))
+                let format = language.text(" · 剩余 %.1f%%", " · %.1f%% left")
+                Text(language.sampleTime(selected.at) + String(format: format, selected.remaining))
             } else if let first = samples.first, let last = samples.last {
-                Text(first.at == last.at ? sampleTime(first.at) : sampleTime(first.at) + " – " + sampleTime(last.at))
+                let start = language.sampleTime(first.at)
+                Text(first.at == last.at ? start : start + " – " + language.sampleTime(last.at))
             }
         }
         .font(.caption)
