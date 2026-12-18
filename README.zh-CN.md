@@ -12,17 +12,17 @@ Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面�
 
 需要 Apple Silicon、macOS 14 或更高版本，以及安装在 `/Applications/ChatGPT.app` 的兼容客户端。桌面端升级可能改变界面结构和本地日志格式。
 
-**当前下载版为 [v0.7.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.7.0)**，支持本机统计和[远程 Linux 统计](#远程-linux-统计)，运行时无需 Python 或 Xcode 命令行工具。
+**当前下载版为 [v0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1)**，支持本机统计和[远程 Linux 统计](#远程-linux-统计)，运行时无需 Node.js、Python 或 Xcode 命令行工具。
 
 ### 下载已发布的 Apple Silicon 版本
 
-v0.7.0 已在 macOS 15.5 上使用 ChatGPT 26.1212.21740 的独立配置测试启动与连接。
+v0.8.1 已在 macOS 15.5 上使用 ChatGPT 26.1212.21740 的独立配置测试启动与连接。
 
-从 [v0.7.0 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.7.0) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.7.0-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
+从 [v0.8.1 发布页](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1) 下载应用 ZIP 和对应的 `.sha256` 文件。在下载目录运行 `shasum -a 256 -c Codex-Pulse-v0.8.1-arm64.zip.sha256`，确认显示 `OK`。解压后将 **Codex Pulse.app** 移到 `~/Applications` 并打开。此版本使用临时签名，未经 Apple 公证。如果 macOS 阻止打开，请按下方步骤从源码构建。
 
 ### 从源码构建
 
-构建 **v0.7.0** 源码版需要 Xcode 命令行工具和通过 `rustup` 安装的 Rust 稳定版。检查脚本可使用 PATH 中的 Node.js 20 或更高版本，也可以使用 ChatGPT 自带的 Node。在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
+构建 **v0.8.1** 源码版需要 Xcode 命令行工具和通过 `rustup` 安装的 Rust 稳定版。检查脚本使用系统自带的 JavaScriptCore 验证输入框脚本。在 GitHub 上选择 **Code → Download ZIP** 下载并解压源码，或克隆本仓库。进入项目根目录后运行下面的命令。
 
 ```sh
 ./scripts/prepare.sh
@@ -53,6 +53,14 @@ open "$HOME/Applications/Codex Pulse.app"
 
 每次新建 SSH 连接时，Mac 会检查远端组件。允许自动更新时，如果文件缺失或校验值与内置版本不同，Mac 会上传内置版本。关闭自动更新后，需要手动确认替换。若别名、SSH 主机密钥或登录用户发生变化，请先[核实连接目标](docs/troubleshooting.md#ssh)，再重新授权。
 
+### 远程机器离线时
+
+顶部显示 ChatGPT 客户端的连接状态，「统计来源」单独显示 SSH 状态。连接失败后不会自动切换到本机。修好 SSH 后可点「重新连接」，也可以切到其他来源再选回这台机器。想查看 Mac 的统计，可点「切换本机」。
+
+在「管理机器」或「偏好设置 → 远程机器」中，「测试连接」只检查 SSH 和已授权的主机身份，不安装组件。「暂时停用」会断开 SSH，保留本机授权和离线汇总。选「恢复使用」后才允许再次连接。
+
+面板每次成功读取远端统计后，Mac 会按机器和时段保存最新汇总。离线时可查看会话数、模型请求数、Token、缓存命中率、速度和模型用量。今日、近 7 天和近 30 天均以标记的缓存时间为准。离线数据不显示额度，也不触发提醒。首次使用新版时，需要先成功读取相应时段，之后才有离线数据。
+
 ## 菜单栏统计卡片
 
 <img src="docs/images/dashboard.png" width="360" alt="菜单栏统计卡片，包含剩余额度、用量概览、Token 趋势和模型使用分布（模拟数据）">
@@ -73,7 +81,7 @@ open "$HOME/Applications/Codex Pulse.app"
 
 悬停约 200 毫秒展开，移进卡片可查看分类详情和曲线采样点。移开鼠标或按 **Esc** 收起。工具栏空间不足时，悬停第一个启用的图标即可切换已启用的卡片。Token 数量统一用 K 表示，1K 等于 1,000 Token。
 
-查看上下文卡片时按需分词。估算分类期间，卡片可以先显示日志中的实测总量。分词器闲置 60 秒后会释放，当前窗口已计算的分类计数会保留。v0.7.0 的远程会话卡片也可按需分词。缺少实测速度时，「最近速度（估算）」依据最近一条符合条件的助手正文及生成时长计算，不计入平均值、峰值、趋势图或菜单栏统计。
+查看上下文卡片时按需分词。估算分类期间，卡片可以先显示日志中的实测总量。分词器闲置 60 秒后会释放，当前窗口已计算的分类计数会保留。远程会话卡片也可按需分词。缺少实测速度时，「最近速度（估算）」依据最近一条符合条件的助手正文及生成时长计算，不计入平均值、峰值、趋势图或菜单栏统计。
 
 - 上下文总量来自日志。分类按可见文本估算，按占用量从大到小排列，前三项标有序号。占比以窗口上限为分母。图片、压缩和工具输出截断会造成差异。
 - 点击「消息」可对比用户消息和助手回复。展开「工具调用」或「工具输出」可查看占用最大的三个工具分组，其余合并显示。无法识别的工具和无法匹配调用的输出计入「未分类」。
@@ -85,13 +93,17 @@ open "$HOME/Applications/Codex Pulse.app"
 
 ## 隐私与权限
 
-启动器通过 Chrome DevTools Protocol 管道连接 ChatGPT。这条管道具备控制客户端的能力，运行前请确认你信任[相关代码](src/host)。工具不开放 TCP 调试端口，不修改官方安装包，也不需要 macOS 辅助功能权限。
+启动器通过 Chrome DevTools Protocol 管道连接 ChatGPT。这条管道具备控制客户端的能力，运行前请确认你信任[相关代码](src/metrics/src/bridge.rs)。工具不开放 TCP 调试端口，不修改官方安装包，也不需要 macOS 辅助功能权限。
 
 读取器在保存日志的机器上处理消息和工具文本。远程统计时，Mac 通过 SSH 发送会话 ID 和查询请求，接收统计结果与相关元数据。Codex Pulse 不收集遥测数据，不向外部服务上传会话。ChatGPT 自身的联网行为保持不变。详见[安全说明](SECURITY.md)。
 
 ## 更新与卸载
 
-如要同时卸载远端组件，请先在「偏好设置 → 远程机器」选择对应机器，点击「撤销授权…」。「撤销授权」会清除 Mac 上的单机授权，保留远程程序。若提供「撤销并卸载」，该选项还会尝试删除校验值匹配的远程程序。两种方式都保留远程统计缓存和 Codex 日志。残留文件和卸载失败的处理见[安全说明](SECURITY.md#remote-access)。
+Codex Pulse 默认每天通过 GitHub 检查一次正式版。在「偏好设置 → 软件更新」里可以关闭自动检查、手动检查、查看说明或跳过某个版本。发现新版后，菜单栏面板会显示提示。选「稍后」可隐藏提示直到下次检查。手动检查可以重新查看跳过的版本。
+
+等任务完成后，按 ⌘Q 退出 ChatGPT，保持 Codex Pulse 运行，再点「下载并安装…」并确认。应用会[校验发布签名和安装包](SECURITY.md#mac-app-updates)，替换完成后退出。重新打开 Codex Pulse 即可使用新版，现有偏好设置、SSH 授权和统计缓存都会保留。旧版本或手动安装可按下文操作。
+
+在「偏好设置 → 远程机器」中选择「忘记此机器…」，无需连接远端即可清除本机授权与离线汇总。如果 Codex 仍有这台机器的配置，可以重新授权。选「撤销并卸载…」还会尝试删除远端校验值匹配的程序。两种方式都保留远端历史缓存和 Codex 日志。详见[安全说明](SECURITY.md#remote-access)。
 
 关闭「登录时启动 Codex Pulse」，等任务结束后退出 ChatGPT 和 Codex Pulse，再将 `~/Applications/Codex Pulse.app` 移至废纸篓。更新时再安装新版。如需清除本地用量索引，退出 Codex Pulse 后仅删除 `~/Library/Caches/io.github.ygzhu.codex-pulse/`，下次刷新时会根据可用日志重建。请保留 `~/.codex` 内的会话记录。缓存内容详见[安全说明](SECURITY.md)。
 

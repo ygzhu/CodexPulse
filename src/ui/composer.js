@@ -130,14 +130,22 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
       return
     }
 
-    const needsApproval = !remote.authorized || remote.status === 'changed'
     const heading = element('strong', notice)
+    if (remote.disabled || remote.status === 'disabled' || remote.removed) {
+      heading.textContent = remote.removed ? '机器已移除' : '远程统计已停用'
+      if (message) element('p', notice).textContent = message
+      element('p', notice).textContent = '请在 Codex Pulse 的「偏好设置 → 远程机器」中管理。'
+      return
+    }
+    const needsApproval = !remote.authorized || remote.status === 'changed' || remote.status === 'deployment'
     if (needsApproval) {
-      heading.textContent = remote.status === 'changed' ? '需要重新授权' : '启用远程统计'
+      const titles = {changed: '需要重新授权', deployment: '需要更新远程组件'}
+      heading.textContent = titles[remote.status] || '启用远程统计'
       if (remote.status !== 'denied' && message) element('p', notice).textContent = message
       element('p', notice).textContent = '确认后将在这台机器上安装统计组件，读取 Codex 会话日志并缓存统计结果。聊天正文保留在远端。'
     } else {
-      heading.textContent = '远程统计不可用'
+      const titles = {offline: '远程机器离线', auth: 'SSH 需要重新认证'}
+      heading.textContent = titles[remote.status] || '远程统计不可用'
       if (message) element('p', notice).textContent = message
       element('p', notice).textContent = '可在 Codex Pulse 偏好设置中管理此机器。'
     }
@@ -194,6 +202,10 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
   }
 
   function show(mount, kind) {
+    if (showing(mount, kind)) {
+      clearTimeout(closeTimer)
+      return
+    }
     hide()
     if (!mount.host.isConnected || !preferences[kind]) return
     active = {mount, kind}
@@ -303,6 +315,12 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
       if (mount === current && !document.hidden) refresh(mount)
     }
     reportStatus()
+  }
+
+  globalThis.failMeterRequests = error => {
+    for (const request of requests.keys()) {
+      globalThis.receiveMeterSnapshot(request, {error})
+    }
   }
 
   globalThis.receiveMeterSnapshot = (request, data) => {
@@ -442,11 +460,13 @@ globalThis.installMeter = (controlsCSS, cardsCSS, initialPreferences) => {
 
   function poll() {
     if (document.hidden) return
+    const current = currentMount()
+    // A native reconnect or grant change explicitly refreshes the affected host.
+    if (['offline', 'auth', 'disabled', 'deployment'].includes(current?.data?.remote?.status)) return
     if (active) {
       refresh(active.mount)
     } else if (document.hasFocus()) {
       // A newly selected thread can appear before its first log is readable.
-      const current = currentMount()
       if (current?.thread && current.data?.error) return refresh(current)
       if (!preferences.context) return
       // Use the native ring while idle to avoid re-reading large logs across windows.

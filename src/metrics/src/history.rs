@@ -138,7 +138,7 @@ fn summarize(cache: &Connection, days: i64, now: i64, source: &Source) -> Result
         )?
     };
     let mut result = cache.query_row(
-        "SELECT count(distinct thread) AS sessions, coalesce(sum(input),0) AS input,
+        "SELECT count(distinct thread) AS sessions, count(*) AS requests, coalesce(sum(input),0) AS input,
                 coalesce(sum(output),0) AS output,
                 coalesce(sum(CASE WHEN cached IS NOT NULL THEN input END),0) AS cacheInput,
                 coalesce(sum(cached),0) AS cached
@@ -147,6 +147,7 @@ fn summarize(cache: &Connection, days: i64, now: i64, source: &Source) -> Result
         |row| {
             Ok(json!({
                 "sessions": row.get::<_, i64>("sessions")?,
+                "requests": row.get::<_, i64>("requests")?,
                 "input": row.get::<_, i64>("input")?,
                 "output": row.get::<_, i64>("output")?,
                 "cacheInput": row.get::<_, i64>("cacheInput")?,

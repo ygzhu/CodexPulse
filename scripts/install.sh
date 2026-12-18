@@ -8,7 +8,7 @@ if [[ -e "$destination" ]]; then
     echo "Already installed. Disable launch at login, quit ChatGPT and Codex Pulse, then move the old Codex Pulse app aside before installing." >&2
     exit 1
 fi
-if [[ ! -x /Applications/ChatGPT.app/Contents/Resources/node || ! -x /Applications/ChatGPT.app/Contents/MacOS/ChatGPT ]]; then
+if [[ ! -x /Applications/ChatGPT.app/Contents/MacOS/ChatGPT ]]; then
     echo "A compatible ChatGPT app is required in /Applications." >&2
     exit 1
 fi

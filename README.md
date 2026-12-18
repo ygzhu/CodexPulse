@@ -12,17 +12,17 @@ Codex Pulse is an independent macOS launcher for Codex in ChatGPT. Hover beside 
 
 Codex Pulse requires Apple Silicon, macOS 14 or later and a compatible ChatGPT installation at `/Applications/ChatGPT.app`. Desktop updates can change the UI structure and local log formats.
 
-**[v0.7.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.7.0) is the current download.** It supports local conversations and [remote Linux hosts](#remote-linux-hosts). Running the app requires neither Python nor Xcode Command Line Tools.
+**[v0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1) is the current download.** It supports local conversations and [remote Linux hosts](#remote-linux-hosts). The app runs without Node.js, Python or Xcode Command Line Tools.
 
 ### Download for Apple Silicon
 
-For v0.7.0, launch and connection tests used an isolated profile on macOS 15.5 with ChatGPT 26.1212.21740.
+For v0.8.1, launch and connection tests used an isolated profile on macOS 15.5 with ChatGPT 26.1212.21740.
 
-Download the app ZIP and its `.sha256` file from [v0.7.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.7.0). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.7.0-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
+Download the app ZIP and its `.sha256` file from [v0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1). In the download directory, run `shasum -a 256 -c Codex-Pulse-v0.8.1-arm64.zip.sha256` and check for `OK`. Unzip the app, move **Codex Pulse.app** to `~/Applications` and open it. The build uses an ad hoc signature and has no Apple notarization. If macOS blocks it, follow the source build instructions below.
 
 ### Build from source
 
-To build **v0.7.0** from source, install Xcode Command Line Tools and stable Rust through `rustup`. The checks use Node.js 20 or later on your PATH or the Node executable bundled with ChatGPT. Get the source via **Code → Download ZIP** or clone this repository. Run these commands from the project root.
+To build **v0.8.1** from source, install Xcode Command Line Tools and stable Rust through `rustup`. Swift checks the composer scripts using JavaScriptCore. Get the source via **Code → Download ZIP** or clone this repository. Run these commands from the project root.
 
 ```sh
 ./scripts/prepare.sh
@@ -53,6 +53,12 @@ Opening **Codex Pulse** manually starts ChatGPT with the indicators if the clien
 
 The Mac checks the installed binary when opening an SSH session. If automatic updates are enabled, it uploads the bundled version when the file is missing or differs. With updates off, approve the replacement manually. Changes to the alias, SSH host key or login need verification and fresh approval. See [SSH troubleshooting](docs/troubleshooting.md#ssh) before approving a changed destination.
 
+### Offline hosts
+
+The header reports the ChatGPT connection. **统计来源** shows the SSH status separately. After a failure, select **重新连接**, switch away and back, or choose **切换本机** to view local usage. Pulse keeps the selected source during an outage. Under **管理机器** or **偏好设置 → 远程机器**, use **测试连接** to check SSH and the approved identity without deploying anything. **暂时停用** stops SSH access and keeps the grant and cached totals. **恢复使用** allows connections again.
+
+After a successful dashboard read, the Mac keeps the last summary for that host and time range. Offline summaries show their capture time, session and model request counts, token use, model totals, speed and cache hits. They exclude quotas and never trigger alerts. Ranges refer to the capture date. An empty range can be selected even if another range has cached data. A host that has never returned data to this version has no offline summary.
+
 ## Menu bar dashboard
 
 <img src="docs/images/dashboard.png" width="360" alt="Dashboard showing quota windows, usage totals, a token chart and model shares with synthetic data">
@@ -73,7 +79,7 @@ Click the waveform to open or close the panel. Pin it to keep it visible and dra
 
 Hold the pointer over an icon for about 200 ms. Move into the card to expand rows or inspect chart points. Move away or press **Esc** to close it. In narrow layouts, the first enabled icon opens tabs for the enabled cards. Token counts use K, where 1K equals 1,000 tokens.
 
-The context card can show the recorded total while the reader estimates categories. The reader releases the tokenizer after 60 seconds of inactivity and keeps the counts for the current window. In v0.7.0 the remote session card can also request tokenization when a measured speed is unavailable. **最近速度（估算）** uses the latest eligible assistant text and recorded duration. Estimates never contribute to averages, peaks, charts or dashboard metrics.
+The context card can show the recorded total while the reader estimates categories. The reader releases the tokenizer after 60 seconds of inactivity and keeps the counts for the current window. The remote session card can also request tokenization when a measured speed is unavailable. **最近速度（估算）** uses the latest eligible assistant text and recorded duration. Estimates never contribute to averages, peaks, charts or dashboard metrics.
 
 The context card ranks categories by estimated tokens and numbers the top three. Expand **消息** to compare user and assistant text, or **工具调用** and **工具输出** to see the largest tool groups. Unrecognized tools and unmatched results count toward **未分类**.
 
@@ -85,13 +91,17 @@ The session card shows the latest measured request's hit rate and the session ra
 
 ## Privacy and trust
 
-Codex Pulse starts ChatGPT with a Chrome DevTools Protocol pipe. This connection can control the client, so review the [host code](src/host) before running it. Codex Pulse opens no TCP debugging port, leaves the ChatGPT bundle intact and requires no Accessibility permission.
+Codex Pulse starts ChatGPT with a Chrome DevTools Protocol pipe. This connection can control the client, so review the [host code](src/metrics/src/bridge.rs) before running it. Codex Pulse opens no TCP debugging port, leaves the ChatGPT bundle intact and requires no Accessibility permission.
 
 The reader processes message and tool text on the machine that holds the logs. For remote conversations the Mac sends the thread ID and query over SSH and receives statistics and metadata. Codex Pulse has no telemetry or external analytics service. ChatGPT retains its own network behavior. See [security notes](SECURITY.md).
 
 ## Remove or update
 
-To remove a remote installation, first choose the machine in **偏好设置 → 远程机器 → 撤销授权…**. **撤销授权** removes the Mac grant and leaves the reader on Linux. **撤销并卸载**, when available, also attempts to remove the matching binary. Both options leave the remote history cache and Codex logs intact. [Security notes](SECURITY.md#remote-access) cover residual files and failed removal.
+Codex Pulse checks GitHub for a stable release daily by default. In **偏好设置 → 软件更新** you can disable automatic checks, check manually, read release notes or skip a version. The menu bar panel shows a small notice when an update is available. **稍后** hides it until the next check. A manual check includes skipped versions.
+
+Finish active tasks and quit ChatGPT while leaving Codex Pulse open. Select **下载并安装…** and confirm. The app verifies a [signed checksum](SECURITY.md#mac-app-updates), replaces the app and exits. Open Codex Pulse again. Settings, SSH grants and usage caches stay in place. For older versions or manual installation, follow the steps below.
+
+In **偏好设置 → 远程机器**, **忘记此机器…** clears the Mac grant and offline summaries without connecting to Linux. A host still configured in Codex remains available for fresh approval. **撤销并卸载…** also attempts to remove the verified remote executable. Both leave remote history and Codex logs intact. See [security notes](SECURITY.md#remote-access).
 
 Disable launch at login, finish active tasks, quit ChatGPT and Codex Pulse, then move `~/Applications/Codex Pulse.app` to the Trash. To update, install the new app. To remove the local usage index, delete only `~/Library/Caches/io.github.ygzhu.codex-pulse/` while Codex Pulse is closed. A subsequent refresh rebuilds it from available logs. Leave `~/.codex` intact. See [security notes](SECURITY.md) for what the index stores.
 

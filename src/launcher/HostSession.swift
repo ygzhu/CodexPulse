@@ -2,7 +2,7 @@ import Foundation
 
 struct RemoteMachine: Decodable, Identifiable, Equatable {
     enum Status: String, Decodable {
-        case ready, idle, busy, denied, error, changed
+        case ready, idle, busy, denied, error, changed, offline, auth, disabled, deployment
     }
 
     let id: String
@@ -12,9 +12,13 @@ struct RemoteMachine: Decodable, Identifiable, Equatable {
     let status: Status
     let message: String?
     let removed: Bool?
+    let disabled: Bool?
+    let lastConnectedAt: Int?
+
+    var isDisabled: Bool { disabled == true || status == .disabled }
 
     var canAuthorize: Bool {
-        removed != true && status != .busy
+        removed != true && !isDisabled && status != .busy
     }
 
     var canRead: Bool {
@@ -25,6 +29,7 @@ struct RemoteMachine: Decodable, Identifiable, Equatable {
 struct HostCommand: Encodable {
     enum Action: String, Encodable {
         case machines, authorize, revoke, uninstall, autoUpdate, history
+        case test, disable, enable, forget
     }
 
     let action: Action
@@ -41,7 +46,7 @@ struct HostCommand: Encodable {
 @MainActor
 final class HostSession {
     enum State: String, Decodable {
-        case started, waiting, reading, connected, unavailable, missingControls, failed, disconnected
+        case started, waiting, reading, connected, unavailable, missingControls, failed, workerStopped, disconnected
     }
 
     private struct Event: Decodable {
@@ -54,6 +59,8 @@ final class HostSession {
         let request: UUID?
         let snapshot: UsageSnapshot?
         let error: String?
+        let cachedAt: Int?
+        let cacheError: String?
     }
 
     private struct HistoryRequest {
@@ -79,6 +86,9 @@ final class HostSession {
     }
 
     func send(_ command: HostCommand) throws {
+        guard state != .workerStopped, state != .disconnected else {
+            throw HistoryError("增强服务已断开，请重新启动并启用增强。")
+        }
         try writeLine(command)
     }
 
@@ -133,6 +143,9 @@ final class HostSession {
         switch state {
         case .missingControls:
             failure = "找不到模型按钮，请检查客户端版本或使用原版界面。"
+        case .workerStopped:
+            disconnectHistory()
+            failure = "统计服务已断开，请重新启动并启用增强。"
         case .failed:
             failure = "增强服务不可用。请重新启动并启用增强，或检查客户端版本。"
         case .disconnected:
@@ -149,8 +162,8 @@ final class HostSession {
         let output = Pipe()
         process.standardInput = input
         process.standardOutput = output
-        process.executableURL = URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/node")
-        process.arguments = [Bundle.main.resourceURL!.appendingPathComponent("host/start.mjs").path]
+        process.executableURL = Bundle.main.resourceURL!.appendingPathComponent("bin/pulse-core")
+        process.arguments = ["bridge"]
         process.terminationHandler = { process in
             DispatchQueue.main.async {
                 onExit(process.terminationStatus)
@@ -188,10 +201,15 @@ final class HostSession {
                         continue
                     case "history":
                         guard let id = event.request else { continue }
-                        if let snapshot = event.snapshot, event.error == nil {
+                        if let message = event.error {
+                            let problem = HistoryError(message, snapshot: event.snapshot,
+                                                       cachedAt: event.cachedAt, cacheError: event.cacheError)
+                            finishHistory(id, result: .failure(problem))
+                        } else if var snapshot = event.snapshot {
+                            snapshot.cacheError = event.cacheError
                             finishHistory(id, result: .success(snapshot))
                         } else {
-                            finishHistory(id, result: .failure(HistoryError(event.error ?? "未收到远程统计结果。")))
+                            finishHistory(id, result: .failure(HistoryError("未收到远程统计结果。")))
                         }
                         continue
                     default:

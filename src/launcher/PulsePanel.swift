@@ -59,19 +59,35 @@ final class PulsePanel: NSPanel {
 struct PulseView: View {
     @ObservedObject var launcher: Launcher
     @ObservedObject var monitor: UsageMonitor
-    @State private var preferences = false
+    private enum Page { case dashboard, preferences, machines }
+    @State private var page = Page.dashboard
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            ScrollView {
-                if preferences {
-                    PreferencesView(launcher: launcher)
-                } else {
-                    dashboard
+            if page == .dashboard {
+                UpdateNotice(updater: launcher.updater) {
+                    launcher.updateLoginItem()
+                    page = .preferences
                 }
             }
+            ScrollView {
+                switch page {
+                case .dashboard:
+                    dashboard
+                case .preferences:
+                    PreferencesView(launcher: launcher)
+                case .machines:
+                    RemotePreferences(launcher: launcher)
+                        .controlSize(.small)
+                        .toggleStyle(.switch)
+                        .padding(14)
+                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                        .padding(16)
+                }
+            }
+            .id(page)
             Divider()
             footer
         }
@@ -82,10 +98,10 @@ struct PulseView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            if preferences {
-                Button { preferences = false } label: { Image(systemName: "chevron.left") }
+            if page != .dashboard {
+                Button { page = .dashboard } label: { Image(systemName: "chevron.left") }
                     .help("返回统计")
-                Text("偏好设置").font(.headline)
+                Text(page == .machines ? "远程机器" : "偏好设置").font(.headline)
             } else {
                 Image(systemName: "waveform.path.ecg")
                     .font(.system(size: 15, weight: .semibold))
@@ -95,7 +111,7 @@ struct PulseView: View {
                 Text("Codex Pulse").font(.system(size: 15, weight: .semibold))
             }
             Spacer(minLength: 5)
-            if !preferences {
+            if page == .dashboard {
                 HStack(spacing: 5) {
                     Circle().fill(Color(nsColor: launcher.controls.color)).frame(width: 7, height: 7)
                     Text(launcher.controls.status).font(.caption).foregroundStyle(.secondary)
@@ -107,13 +123,13 @@ struct PulseView: View {
                     .frame(width: 22, height: 26)
             }
             .help(launcher.pinned ? "取消固定" : "固定窗口，拖动标题栏可移动")
-            if preferences {
+            if page != .dashboard {
                 Button(action: launcher.dismissPanel) { Image(systemName: "xmark").frame(width: 22, height: 26) }
                     .help("收起窗口")
             } else {
                 Button {
                     launcher.updateLoginItem()
-                    preferences = true
+                    page = .preferences
                 } label: { Image(systemName: "gearshape").frame(width: 22, height: 26) }
                 .help("偏好设置")
             }
@@ -140,27 +156,87 @@ struct PulseView: View {
             if let message = monitor.notificationError {
                 Text(message).foregroundStyle(.orange).padding(.horizontal)
             }
-            if let error = monitor.error {
+            if let message = monitor.cacheError {
+                Text(message).font(.callout).foregroundStyle(.orange).padding(.horizontal)
+            }
+            if let error = monitor.error, launcher.dashboardHostId != nil {
+                remoteNotice(error)
+            } else if let error = monitor.error {
                 VStack(spacing: 10) {
                     Text(error).foregroundStyle(.secondary)
-                    if let target = dashboardMachine, !target.canRead {
-                        if target.status == .busy {
-                            ProgressView().controlSize(.small)
-                        } else if target.canAuthorize {
-                            Button("授权并安装…") { launcher.confirmAuthorization(target) }
-                        }
-                    } else {
-                        Button("重新读取", action: monitor.retry)
-                    }
+                    Button("重新读取", action: monitor.retry)
                 }.padding()
-            } else if let snapshot = monitor.snapshot {
+            }
+            if let snapshot = monitor.snapshot {
                 UsageView(snapshot: snapshot, days: $monitor.days, refresh: monitor.refresh,
                           remote: launcher.dashboardHostId != nil)
-            } else {
+            } else if monitor.error == nil {
                 ProgressView("正在读取用量…").controlSize(.small).padding(.vertical, 60)
+            } else if dashboardMachine?.canRead == true {
+                VStack(spacing: 12) {
+                    UsagePeriodPicker(days: $monitor.days)
+                    Label("此时段暂无离线统计", systemImage: "clock.arrow.circlepath")
+                        .font(.headline)
+                    Text("成功读取后会在本机保存汇总，可切换时段查看已有记录。")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(22)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func remoteNotice(_ error: String) -> some View {
+        let target = dashboardMachine
+        let color = target?.statusColor ?? .orange
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label(target?.statusLabel ?? "远程统计不可用", systemImage: target?.statusIcon ?? "exclamationmark.triangle")
+                    .font(.headline)
+                    .foregroundStyle(color)
+                Spacer()
+                if let last = target?.lastConnection {
+                    Text("上次连接 " + last).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text(verbatim: error).font(.callout).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if let target {
+                    if target.status == .busy {
+                        ProgressView().controlSize(.small)
+                    } else if target.isDisabled && target.canRead {
+                        Button("恢复使用") { launcher.toggleRemoteAccess(target) }
+                    } else if target.status == .deployment {
+                        Button("重新部署…") { launcher.confirmAuthorization(target) }
+                    } else if target.canRead {
+                        Button(target.canReconnect ? "重新连接" : "重新读取", action: monitor.retry)
+                            .buttonStyle(.borderedProminent)
+                    } else if target.canAuthorize {
+                        Button("授权并安装…") { launcher.confirmAuthorization(target) }
+                    }
+                }
+                Button("切换本机") { launcher.source = .local }
+                Button("管理机器") { page = .machines }
+            }
+            .controlSize(.small)
+            if let savedAt = monitor.cachedAt {
+                Divider()
+                Label("离线缓存 · " + savedAt.formatted(date: .abbreviated, time: .shortened),
+                      systemImage: "clock.arrow.circlepath")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("统计时段以缓存时间为准，不显示实时额度，也不会触发提醒。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(0.23)))
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
     }
 
     private var dashboardMachine: RemoteMachine? {
@@ -169,16 +245,16 @@ struct PulseView: View {
 
     private var sourcePicker: some View {
         let current = launcher.currentHostId.flatMap(launcher.machine)
-        let name = current?.alias ?? (launcher.currentHostId == nil ? "本机" : "远程机器")
+        let name = current?.sourceLabel ?? (launcher.currentHostId == nil ? "本机" : "远程机器")
         let currentLabel = launcher.controls.resolvingSource ? "正在识别" : name
         return Picker("统计来源", selection: $launcher.source) {
             Text("跟随会话 · " + currentLabel).tag(DashboardSource.current)
             Text("本机").tag(DashboardSource.local)
             ForEach(launcher.machines.filter(\.canRead)) { machine in
-                Text(verbatim: machine.alias).tag(DashboardSource.remote(machine.id))
+                Text(verbatim: machine.sourceLabel).tag(DashboardSource.remote(machine.id))
             }
             if case let .remote(id) = launcher.source, dashboardMachine?.canRead != true {
-                Text((dashboardMachine?.alias ?? "远程机器") + " · 不可用").tag(DashboardSource.remote(id))
+                Text(verbatim: dashboardMachine?.sourceLabel ?? "远程机器 · 不可用").tag(DashboardSource.remote(id))
             }
         }
         .font(.callout)
@@ -199,4 +275,8 @@ struct PulseView: View {
         .padding(.horizontal, 18)
         .frame(height: 43)
     }
+}
+
+private extension RemoteMachine {
+    var sourceLabel: String { alias + " · " + statusLabel }
 }

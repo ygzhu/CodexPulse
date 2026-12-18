@@ -27,6 +27,9 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     private let appURL = URL(fileURLWithPath: "/Applications/ChatGPT.app")
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let runningApplications: (String) -> [NSRunningApplication]
+    let updater = SoftwareUpdater(currentVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+    var canInstallUpdate: Bool { session == nil && restarting == nil && clients.isEmpty }
+
     private var panel: PulsePanel?
     private var session: HostSession?
     private var launchFailure: String?
@@ -40,7 +43,9 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var machineError: String?
     @Published var source: DashboardSource = .current {
         didSet {
-            if source != oldValue { configureMonitor() }
+            guard source != oldValue else { return }
+            let selected = dashboardHostId.flatMap(machine)
+            configureMonitor(retryRemote: selected?.canReconnect == true)
         }
     }
 
@@ -141,6 +146,7 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
             alert.runModal()
         }
         updateControls()
+        updater.schedule()
         if !loginLaunch && clients.isEmpty { startEnhancedClient() }
     }
 
@@ -187,14 +193,15 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
         return machineError ?? target?.message ?? "远程统计不可用，请在偏好设置中确认这台机器的授权。"
     }
 
-    private func configureMonitor() {
+    private func configureMonitor(invalidateRemote: Bool = false, retryRemote: Bool = false) {
         // Browsing another source must never send the active thread to it.
         let hostId = monitoredHostId
         let thread = hostId == currentHostId ? monitoredThread : nil
         let waitingForSource = source == .current && controls.resolvingSource
         monitor.configure(visible: panel != nil && !waitingForSource, thread: thread,
                           refreshSeconds: composer.refreshSeconds, reminders: reminders,
-                          hostId: hostId, blockedReason: blockedReason)
+                          hostId: hostId, blockedReason: blockedReason,
+                          invalidateRemote: invalidateRemote, retryRemote: retryRemote)
     }
 
     func setNotifications(_ enabled: Bool) {
@@ -240,12 +247,12 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
                 next.status = "正在读取会话数据"
                 next.resolvingSource = true
             case .connected:
-                next.status = "已连接"
+                next.status = "客户端已连接"
                 color = .systemGreen
             case .unavailable:
                 next.status = "会话数据不可用"
                 note = "请悬停查看原因，或切换对话。"
-            case .missingControls, .failed, .disconnected:
+            case .missingControls, .failed, .workerStopped, .disconnected:
                 next.status = "连接失败"
             }
         } else if running.isEmpty {
@@ -274,6 +281,8 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
         statusItem.button?.toolTip = "Codex Pulse · " + next.status
         let thread = failure == nil && connectedClient != nil ? session?.thread : nil
         let previousReason = blockedReason
+        let previousMachine = monitoredHostId.flatMap(machine)
+        let previousSelection = dashboardHostId.flatMap(machine)
         if machineError != session?.machineError { machineError = session?.machineError }
         let updated = session?.machines ?? []
         if updated != machines { machines = updated }
@@ -281,8 +290,22 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
         let changed = host != currentHostId || monitoredThread != thread
         if host != currentHostId { currentHostId = host }
         monitoredThread = thread
-        if changed || resolvingChanged || previousReason != blockedReason {
-            configureMonitor()
+        // A forgotten host must disappear from the picker. A conversation still
+        // referring to that host follows its own authorization state.
+        if session != nil, case let .remote(id) = source,
+           previousSelection?.authorized == true, machine(id)?.authorized != true {
+            source = .current
+            return
+        }
+        let selected = monitoredHostId.flatMap(machine)
+        let accessChanged = previousMachine?.authorized != selected?.authorized
+            || previousMachine?.alias != selected?.alias
+            || previousMachine?.isDisabled != selected?.isDisabled
+        let statusChanged = selected?.status != previousMachine?.status
+        let connectionChanged = statusChanged && (selected?.status == .ready
+            || selected?.status == .deployment || selected?.canReconnect == true)
+        if changed || resolvingChanged || previousReason != blockedReason || accessChanged || connectionChanged {
+            configureMonitor(invalidateRemote: accessChanged)
         }
     }
 
@@ -319,7 +342,7 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func startEnhancedClient() {
-        guard session == nil, restarting == nil, clients.isEmpty else { return }
+        guard updater.progress == nil, canInstallUpdate else { return }
         launchFailure = nil
         let host = HostSession()
         session = host
@@ -334,7 +357,7 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
             })
         } catch {
             session = nil
-            launchFailure = "请检查 /Applications/ChatGPT.app 和内置 Node 是否可用。"
+            launchFailure = "无法启动 pulse-core，请检查 Codex Pulse 安装是否完整。"
         }
         updateControls()
     }
@@ -351,6 +374,7 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func requestRestart() {
+        guard updater.progress == nil else { return }
         if restarting != nil {
             cancelRestart()
             return
@@ -428,6 +452,7 @@ final class Launcher: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func requestQuit() {
+        guard updater.progress == nil else { return }
         if quitWithClient {
             quitWithClient = false
             updateControls()
@@ -494,23 +519,38 @@ extension Launcher {
         sendMachineAction(.autoUpdate, target: target, autoUpdate: enabled)
     }
 
-    func confirmRevocation(_ target: RemoteMachine) {
+    func testConnection(_ target: RemoteMachine) {
+        sendMachineAction(.test, target: target)
+    }
+
+    func toggleRemoteAccess(_ target: RemoteMachine) {
+        sendMachineAction(target.isDisabled ? .enable : .disable, target: target)
+    }
+
+    func confirmForget(_ target: RemoteMachine) {
         guard NSApp.modalWindow == nil else { return }
         let alert = NSAlert()
-        alert.messageText = "撤销 \(target.alias) 的授权？"
-        alert.informativeText = "停止读取这台机器的用量并取消自动更新。已上传的文件会保留在远端。卸载只删除 pulse-core 程序，保留统计缓存和 Codex 日志。"
+        alert.messageText = "忘记 \(target.alias)？"
+        alert.informativeText = "将清除此 Mac 上的授权和离线统计，并从统计来源中移除。不会连接远端或修改 SSH 配置。如果 Codex 仍列出该机器，以后可以重新授权。"
         alert.addButton(withTitle: "取消")
-        alert.addButton(withTitle: "撤销授权")
-        if target.canRead && target.status != .busy {
-            alert.addButton(withTitle: "撤销并卸载")
-        }
+        alert.addButton(withTitle: "忘记此机器")
         alert.window.level = .modalPanel
         NSApp.activate()
-        switch alert.runModal() {
-        case .alertSecondButtonReturn: sendMachineAction(.revoke, target: target)
-        case .alertThirdButtonReturn: sendMachineAction(.uninstall, target: target)
-        default: break
-        }
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        sendMachineAction(.forget, target: target)
+    }
+
+    func confirmUninstall(_ target: RemoteMachine) {
+        guard NSApp.modalWindow == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "撤销授权并卸载 \(target.alias) 的组件？"
+        alert.informativeText = "先清除本机授权与离线统计，再通过 SSH 删除匹配的 pulse-core。远端统计缓存和 Codex 日志会保留。即使连接失败，本机授权也会撤销。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "撤销并卸载")
+        alert.window.level = .modalPanel
+        NSApp.activate()
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        sendMachineAction(.uninstall, target: target)
     }
 
     private func sendMachineAction(_ action: HostCommand.Action, target: RemoteMachine, autoUpdate: Bool? = nil) {

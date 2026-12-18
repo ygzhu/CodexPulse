@@ -31,7 +31,7 @@ swift scripts/icon.swift "$stage/Pulse.iconset"
 iconutil -c icns "$stage/Pulse.iconset" -o "$resources/Pulse.icns"
 
 cp src/launcher/Info.plist "$contents/"
-cp src/host/*.mjs src/host/*.sh "$resources/host/"
+cp src/host/remote.sh "$resources/host/"
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$contents/Info.plist")
 build_linux "$manifest" "$resources/remote" "$version"
 cp src/ui/*.js src/ui/*.css "$resources/ui/"

@@ -53,4 +53,6 @@ struct UsageSnapshot: Decodable, Sendable, Equatable {
     let source: String
     let account: String?
     let skipped: Int
+    var requests: Int?
+    var cacheError: String?
 }

@@ -17,10 +17,16 @@ struct ReminderSettings: Codable, Equatable {
 
 struct HistoryError: Decodable, LocalizedError {
     let error: String
+    let snapshot: UsageSnapshot?
+    let cachedAt: Int?
+    let cacheError: String?
     var errorDescription: String? { error }
 
-    init(_ message: String) {
+    init(_ message: String, snapshot: UsageSnapshot? = nil, cachedAt: Int? = nil, cacheError: String? = nil) {
         error = message
+        self.snapshot = snapshot
+        self.cachedAt = cachedAt
+        self.cacheError = cacheError
     }
 }
 
@@ -90,11 +96,16 @@ struct QuotaAlert {
 final class UsageMonitor: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot?
     @Published private(set) var error: String?
+    @Published private(set) var cachedAt: Date?
+    @Published private(set) var cacheError: String?
     private var reading: Task<Void, Never>?
+    private var retryWhenReady = false
     var loading: Bool { reading != nil }
     @Published var days = 1 {
         didSet {
-            if days != oldValue { invalidateSnapshot() }
+            guard days != oldValue else { return }
+            clearResult()
+            refresh()
         }
     }
 
@@ -117,7 +128,8 @@ final class UsageMonitor: ObservableObject {
     }
 
     func configure(visible: Bool, thread: String?, refreshSeconds: Int, reminders: ReminderSettings,
-                   hostId: String?, blockedReason: String?) {
+                   hostId: String?, blockedReason: String?, invalidateRemote: Bool = false,
+                   retryRemote: Bool = false) {
         let changed = thread != self.thread || hostId != self.hostId || blockedReason != self.blockedReason
         self.thread = thread
         self.hostId = hostId
@@ -132,35 +144,36 @@ final class UsageMonitor: ObservableObject {
         if !visible && !monitoring {
             timer?.invalidate()
             timer = nil
-            reading?.cancel()
-            snapshot = nil
-            error = nil
+            clearResult()
             return
         }
         if timer?.timeInterval != interval {
             timer?.invalidate()
             timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.hostId != nil && self.error != nil { return }
+                    self.refresh()
+                }
             }
         }
-        if changed {
-            invalidateSnapshot()
-        } else {
-            refresh()
-        }
+        if changed || invalidateRemote { clearResult() }
+        refresh(retry: retryRemote)
     }
 
-    private func invalidateSnapshot() {
+    private func clearResult() {
         reading?.cancel()
+        retryWhenReady = false
         snapshot = nil
+        cachedAt = nil
+        cacheError = nil
         error = nil
         notificationError = nil
         updateIndicator(nil)
-        refresh()
     }
 
     func retry() {
-        error = nil
+        guard !loading else { return }
         refresh(retry: true)
     }
 
@@ -169,11 +182,20 @@ final class UsageMonitor: ObservableObject {
     }
 
     private func refresh(retry: Bool) {
-        guard timer != nil, !loading else { return }
+        guard timer != nil else { return }
         if let blockedReason {
             if error != blockedReason { error = blockedReason }
             return
         }
+        if loading {
+            // The previous source may still be unwinding its cancelled request.
+            if retry {
+                retryWhenReady = true
+                reading?.cancel()
+            }
+            return
+        }
+        retryWhenReady = false
         let requested = query
         reading = Task {
             let result: Result<UsageSnapshot, Error>
@@ -192,18 +214,28 @@ final class UsageMonitor: ObservableObject {
             reading = nil
             guard timer != nil else { return }
             guard !Task.isCancelled, query == requested else {
-                refresh()
+                refresh(retry: retryWhenReady)
                 return
             }
             switch result {
             case .success(let data):
                 if snapshot != data { snapshot = data }
                 if error != nil { error = nil }
+                if cachedAt != nil { cachedAt = nil }
+                if cacheError != data.cacheError { cacheError = data.cacheError }
                 evaluateAlerts(data)
             case .failure(let problem):
-                if snapshot != nil { snapshot = nil }
-                let message = problem.localizedDescription
-                if error != message { error = message }
+                let failure = problem as? HistoryError
+                error = problem.localizedDescription
+                cacheError = failure?.cacheError
+                if let savedAt = failure?.cachedAt, let cached = failure?.snapshot, cached.source == "offline" {
+                    snapshot = cached
+                    cachedAt = Date(timeIntervalSince1970: TimeInterval(savedAt))
+                } else {
+                    snapshot = nil
+                    cachedAt = nil
+                }
+                notificationError = nil
                 updateIndicator(nil)
             }
         }

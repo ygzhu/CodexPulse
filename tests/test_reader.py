@@ -136,19 +136,15 @@ class ReaderTests(unittest.TestCase):
         self.assertNotEqual(updated["categories"]["messages"], original["categories"]["messages"])
         self.assertEqual(updated, self.start_reader().metrics(THREAD_ID))
 
-    def test_host_queries_local_thread_through_rust_child(self):
+    def test_summary_and_detail_queries_share_local_thread(self):
         self.append(usage_event(self.usage))
-        query = Path(__file__).with_name("query.mjs")
-        host_module = RESOURCES / "host" / "integrate.mjs"
-        result = subprocess.run(
-            ["node", query, host_module, THREAD_ID],
-            env={**os.environ, "HOME": str(self.home.parent)},
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=15,
-        )
-        snapshot = json.loads(result.stdout)
+        snapshot = self.reader.metrics(THREAD_ID, details=False)
+        self.assertEqual(snapshot["categories"], {})
+        self.assertEqual(snapshot["breakdown"], {})
+        detailed = self.reader.metrics(THREAD_ID)
+        self.assertEqual(detailed["used"], snapshot["used"])
+        self.assertEqual(detailed["categories"]["messages"], 0)
+        self.assertEqual(detailed["breakdown"]["messages"], {})
         self.assertEqual(snapshot["selected"], THREAD_ID)
         self.assertEqual(snapshot["used"], self.usage["total_tokens"])
 

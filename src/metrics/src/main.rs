@@ -1,5 +1,9 @@
+#[cfg(target_os = "macos")]
+mod bridge;
 mod history;
 mod reader;
+#[cfg(target_os = "macos")]
+mod remote;
 mod rollout;
 mod samples;
 mod session;
@@ -47,19 +51,23 @@ impl Storage {
     }
 }
 
-fn respond(request: &str, run: impl FnOnce(&Value) -> anyhow::Result<Value>) -> io::Result<()> {
+fn statistics_reply(result: anyhow::Result<Value>) -> Value {
     // Errors from the filesystem, parser or database can contain private paths and data.
+    match result {
+        Ok(value) => value,
+        Err(error) if error.is::<rusqlite::Error>() => {
+            json!({"error":"无法读取 Codex 索引或统计缓存。"})
+        }
+        Err(error) if error.is::<io::Error>() => {
+            json!({"error":"无法读取日志或访问统计缓存。"})
+        }
+        Err(_) => json!({"error":"无法解析统计请求或会话记录。"}),
+    }
+}
+
+fn respond(request: &str, run: impl FnOnce(&Value) -> anyhow::Result<Value>) -> io::Result<()> {
     let reply = match serde_json::from_str(request) {
-        Ok(query) => match run(&query) {
-            Ok(value) => value,
-            Err(error) if error.is::<rusqlite::Error>() => {
-                json!({"error":"无法读取 Codex 索引或统计缓存。"})
-            }
-            Err(error) if error.is::<io::Error>() => {
-                json!({"error":"无法读取日志或访问统计缓存。"})
-            }
-            Err(_) => json!({"error":"无法解析统计请求或会话记录。"}),
-        },
+        Ok(query) => statistics_reply(run(&query)),
         Err(_) => json!({"error":"无效的统计请求。"}),
     };
     let mut output = io::stdout().lock();
@@ -118,6 +126,8 @@ fn main() -> io::Result<()> {
         Storage::local(home)
     };
     match command.as_deref() {
+        #[cfg(target_os = "macos")]
+        Some("bridge") => bridge::run(home),
         Some("remote-reader") => {
             writeln!(io::stdout(), "PULSE/1 ready")?;
             io::stdout().flush()?;
@@ -129,8 +139,6 @@ fn main() -> io::Result<()> {
             io::stdin().read_line(&mut line)?;
             respond(&line, |query| history::snapshot(&storage, query))
         }
-        _ => Err(io::Error::other(
-            "Expected reader, remote-reader or history",
-        )),
+        _ => Err(io::Error::other("Unknown pulse-core command")),
     }
 }

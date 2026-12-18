@@ -1,9 +1,4 @@
-import Charts
 import SwiftUI
-
-private func tokenCount(_ tokens: Int) -> String {
-    (Double(tokens) / 1_000).formatted(.number.precision(.fractionLength(0...3))) + "K"
-}
 
 private func sampleTime(_ timestamp: Int) -> String {
     Date(timeIntervalSince1970: TimeInterval(timestamp))
@@ -17,6 +12,22 @@ private extension View {
     }
 }
 
+struct UsagePeriodPicker: View {
+    @Binding var days: Int
+
+    var body: some View {
+        Picker("统计时段", selection: $days) {
+            Text("今日").tag(1)
+            Text("近 7 天").tag(7)
+            Text("近 30 天").tag(30)
+            Text("全部").tag(0)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 245)
+    }
+}
+
 struct UsageView: View {
     let snapshot: UsageSnapshot
     @Binding var days: Int
@@ -27,19 +38,11 @@ struct UsageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            quotaCard
+            if snapshot.source != "offline" { quotaCard }
             HStack {
-                Text(remote ? "远程用量" : "本机用量").font(.headline)
+                Text(periodTitle).font(.headline)
                 Spacer()
-                Picker("统计时段", selection: $days) {
-                    Text("今日").tag(1)
-                    Text("近 7 天").tag(7)
-                    Text("近 30 天").tag(30)
-                    Text("全部").tag(0)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 245)
+                UsagePeriodPicker(days: $days)
             }
             VStack(spacing: 7) {
                 HStack(spacing: 8) {
@@ -48,7 +51,12 @@ struct UsageView: View {
                 }
                 HStack(spacing: 8) {
                     metric("平均速度", averageSpeed, "gauge.with.dots.needle.67percent", .orange)
-                    metric("会话数量", snapshot.sessions.formatted(), "bubble.left.and.bubble.right.fill", .indigo)
+                    if let requests = snapshot.requests {
+                        metric("会话 / 模型请求", "\(snapshot.sessions.formatted()) / \(requests.formatted())",
+                               "bubble.left.and.bubble.right.fill", .indigo)
+                    } else {
+                        metric("会话数量", snapshot.sessions.formatted(), "bubble.left.and.bubble.right.fill", .indigo)
+                    }
                 }
             }
             if snapshot.buckets.isEmpty {
@@ -78,6 +86,11 @@ struct UsageView: View {
         .monospacedDigit()
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+
+    private var periodTitle: String {
+        if snapshot.source == "offline" { return "离线统计" }
+        return remote ? "远程用量" : "本机用量"
     }
 
     private var cacheRate: String {
@@ -336,38 +349,17 @@ private struct UsageTrend: View {
                 }
             }
             .font(.caption)
-            Chart {
-                ForEach(TokenSeries.allCases, id: \.self) { series in
-                    ForEach(buckets, id: \.at) { bucket in
-                        if let tokens = series.count(in: bucket) {
-                            LineMark(x: .value("时间", bucket.at), y: .value("Token", tokens),
-                                     series: .value("类别", series.rawValue))
-                                .foregroundStyle(series.color)
-                                .lineStyle(StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                            PointMark(x: .value("时间", bucket.at), y: .value("Token", tokens))
-                                .foregroundStyle(series.color)
-                                .symbolSize(bucket.at == hovered ? 38 : 10)
-                        }
-                    }
-                }
-                if let selection {
-                    RuleMark(x: .value("时间", selection.at)).foregroundStyle(.secondary.opacity(0.45))
+            let peak = buckets.reduce(0) { largest, bucket in
+                max(largest, bucket.input, bucket.output, bucket.cached ?? 0)
+            }
+            let lines = TokenSeries.allCases.map { series in
+                TrendLine<UsageBucket>(name: series.rawValue, color: series.color) { bucket in
+                    series.count(in: bucket).map(Double.init)
                 }
             }
-            .chartXScale(domain: .automatic(includesZero: false))
-            .chartXAxis(.hidden)
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    if let tokens = value.as(Int.self) {
-                        AxisValueLabel(tokenCount(tokens))
-                    }
-                }
-            }
-            .frame(height: 76)
-            .chartOverlay { proxy in
-                TrendHover(proxy: proxy, timestamps: buckets.map(\.at), hovered: $hovered)
-            }
+            TrendPlot(samples: buckets, time: \.at, timeLabel: label, lines: lines,
+                      axis: .tokens(peak: peak), hovered: $hovered)
+                .frame(height: 76)
             HStack {
                 ForEach(TokenSeries.allCases, id: \.self) { series in
                     HStack(spacing: 4) {
@@ -394,22 +386,10 @@ private struct QuotaTrend: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            Chart {
-                ForEach(samples, id: \.atMs) { point in
-                    LineMark(x: .value("时间", point.atMs), y: .value("剩余", point.remaining))
-                    PointMark(x: .value("时间", point.atMs), y: .value("剩余", point.remaining))
-                        .symbolSize(point.atMs == hovered ? 35 : 8)
-                }
-            }
-            .chartXScale(domain: .automatic(includesZero: false))
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .chartYScale(domain: 0...100)
-            .foregroundStyle(.blue)
-            .frame(height: 48)
-            .chartOverlay { proxy in
-                TrendHover(proxy: proxy, timestamps: samples.map(\.atMs), hovered: $hovered)
-            }
+            let remaining = TrendLine<QuotaPoint>(name: "剩余额度", color: .blue) { $0.remaining }
+            TrendPlot(samples: samples, time: \.atMs, timeLabel: { sampleTime($0.at) },
+                      lines: [remaining], axis: .quota, hovered: $hovered)
+                .frame(height: 48)
             if let selected = samples.first(where: { $0.atMs == hovered }) {
                 Text(sampleTime(selected.at) + String(format: " · 剩余 %.1f%%", selected.remaining))
             } else if let first = samples.first, let last = samples.last {
@@ -419,28 +399,5 @@ private struct QuotaTrend: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .padding(.vertical, 4)
-    }
-}
-
-private struct TrendHover: View {
-    let proxy: ChartProxy
-    let timestamps: [Int]
-    @Binding var hovered: Int?
-
-    var body: some View {
-        GeometryReader { geometry in
-            Rectangle()
-                .fill(.clear)
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    guard case let .active(location) = phase, let frame = proxy.plotFrame else {
-                        hovered = nil
-                        return
-                    }
-                    let x = location.x - geometry[frame].minX
-                    guard let time = proxy.value(atX: x, as: Int.self) else { return }
-                    hovered = timestamps.min { abs($0 - time) < abs($1 - time) }
-                }
-        }
     }
 }

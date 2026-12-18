@@ -36,9 +36,13 @@ Wait for a model response to finish. The composer needs an unarchived user conve
 
 **找不到机器或 SSH 标识。** 从 Codex Pulse 启动 ChatGPT，在 Codex 中配置 SSH 别名，再到「偏好设置 → 远程机器」刷新列表。Mac 需要从桌面端索引查到可用的别名和会话归属。缺少归属信息时只会查询本机。新聊天还没有会话 ID 时，额度卡片可能显示「本机最近记录」。
 
-**Connection failed or identity changed.** Check that the alias works with the Mac’s system SSH client in noninteractive mode, without a reused connection. Confirm the destination, login and host key with a trusted administrator before reauthorizing. Do not bypass host key checks. Shell startup messages on standard output can interfere with the protocol. After fixing the connection, use **重试** on the card or **重新读取** in the panel.
+**Connection failed or identity changed.** Check that the alias works with the Mac’s system SSH client in noninteractive mode, without a reused connection. Confirm the destination, login and host key with a trusted administrator before reauthorizing. Do not bypass host key checks. Shell startup messages on standard output can interfere with the protocol. After fixing the connection, use **重试** on the card or **重新连接** in the panel.
 
-**连接失败或身份变化。** 检查 Mac 系统 SSH 能否使用该别名免交互登录，且无需复用已有连接。重新授权前，请向可信管理员核实目标主机、登录用户和主机密钥，保留 SSH 主机密钥检查。非交互 Shell 启动时向标准输出打印欢迎语也会干扰协议。修复连接后，可在卡片中点「重试」或在面板中点「重新读取」。
+**连接失败或身份变化。** 检查 Mac 系统 SSH 能否使用该别名免交互登录，且无需复用已有连接。重新授权前，请向可信管理员核实目标主机、登录用户和主机密钥，保留 SSH 主机密钥检查。非交互 Shell 启动时向标准输出打印欢迎语也会干扰协议。修复连接后，可在卡片中点「重试」或在面板中点「重新连接」。
+
+**Offline or retired machine.** A refused connection can indicate a stopped SSH service or a changed port. A timeout can indicate a network problem. Neither confirms that a machine was deleted. Use **管理机器 → 测试连接** after checking the configuration. Temporarily disable the host to keep its grant, or forget it locally if it has been retired. If authentication fails, check your SSH login and key.
+
+**离线或机器被回收。** 连接被拒绝时检查机器状态、端口与 SSH 服务。连接超时时检查网络。两种错误都无法单独证明机器被回收。修复后可在「管理机器」中点「测试连接」。暂时不用可以停用，确定不再使用可以在本机忘记。若提示认证失败，请检查 SSH 登录用户和密钥。
 
 **Installation failed.** Check that Linux reports `x86_64` or `aarch64`, that the remote account can write and execute files in `~/.local/share/codex-pulse/bin/`, and that `sh` and GNU coreutils are available. The installer uses `uname`, `id`, `sha256sum`, `mkdir`, `mktemp`, `head -c`, `chmod`, `mv -T` and `rm`. The host needs no internet access, sudo, Python, Rust or separate SQLite installation. If automatic updates are off, use the single-host approval dialog to install a changed component.
 
@@ -50,7 +54,7 @@ Wait for a model response to finish. The composer needs an unarchived user conve
 
 **Removal.** Revoke and uninstall while the original host is still configured and reachable. If the component remains, check the [file locations and removal rules](../SECURITY.md#remote-access) before manual cleanup. The history cache survives uninstall.
 
-**卸载。** 请在原主机仍有配置且可以连接时选择「撤销并卸载」。如果远端程序仍在，手动清理前请核对[文件位置和移除条件](../SECURITY.md#remote-access)。卸载会保留历史缓存。
+**卸载。** 请在原主机仍有配置且可以连接时选择「撤销并卸载」。如果远端程序仍在，手动清理前请核对[文件位置和移除条件](../SECURITY.md#remote-access)。卸载会清除 Mac 上的离线统计，保留远端历史缓存。
 
 ### Dashboard and alerts · 统计卡片与提醒
 
@@ -64,10 +68,10 @@ Refreshing reads logs on the selected machine. Forecasts need enough samples in 
 
 ### Build or launch fails · 构建或启动失败
 
-Check that `/Applications/ChatGPT.app/Contents/Resources/node` exists. Check that the app contains `Contents/Resources/bin/pulse-core`. Build locally if macOS cannot verify a downloaded app.
+Check that `/Applications/ChatGPT.app/Contents/MacOS/ChatGPT` exists. Check that the app contains `Contents/Resources/bin/pulse-core`. Build locally if macOS cannot verify a downloaded app.
 
-检查 `/Applications/ChatGPT.app/Contents/Resources/node` 是否存在。检查应用包内是否有 `Contents/Resources/bin/pulse-core`。若 macOS 无法验证下载的应用，请从源码构建。
+检查 `/Applications/ChatGPT.app/Contents/MacOS/ChatGPT` 是否存在。检查应用包内是否有 `Contents/Resources/bin/pulse-core`。若 macOS 无法验证下载的应用，请从源码构建。
 
-For v0.7.0, check Xcode Command Line Tools and the output of `rustup show`. On the Mac, run `./scripts/prepare.sh` with access to Rust distribution servers, the Cargo registry and ziglang.org. Resolve download or checksum failures before running `./scripts/check.sh`. The resulting app includes `Contents/Resources/bin/pulse-core` and its vocabulary. Python and the developer tools are no longer runtime dependencies.
+For v0.8.1, check Xcode Command Line Tools and the output of `rustup show`. On the Mac, run `./scripts/prepare.sh` with access to Rust distribution servers, the Cargo registry and ziglang.org. Resolve download or checksum failures before running `./scripts/check.sh`. The resulting app includes `Contents/Resources/bin/pulse-core` and its vocabulary. Python and the developer tools are no longer runtime dependencies.
 
-构建 v0.7.0 时，请检查 Xcode 命令行工具和 `rustup show` 的输出。在 Mac 上运行 `./scripts/prepare.sh` 时需要访问 Rust 下载站、Cargo 仓库和 ziglang.org。解决下载或校验错误后，再运行 `./scripts/check.sh`。生成的应用内置 `Contents/Resources/bin/pulse-core` 和词表，运行时无需 Python 或开发工具。
+构建 v0.8.1 时，请检查 Xcode 命令行工具和 `rustup show` 的输出。在 Mac 上运行 `./scripts/prepare.sh` 时需要访问 Rust 下载站、Cargo 仓库和 ziglang.org。解决下载或校验错误后，再运行 `./scripts/check.sh`。生成的应用内置 `Contents/Resources/bin/pulse-core` 和词表，运行时无需 Python 或开发工具。

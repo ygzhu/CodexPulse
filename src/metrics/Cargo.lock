@@ -364,10 +364,11 @@ dependencies = [
 
 [[package]]
 name = "pulse-core"
-version = "0.7.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "chrono",
+ "libc",
  "memchr",
  "rusqlite",
  "serde",

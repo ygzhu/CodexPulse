@@ -131,6 +131,8 @@ class HistoryTests(unittest.TestCase):
         append(self.other, request(NOW, "archived", model="second", inputs=1000, cached=None))
         current = self.snapshot()
         self.assertEqual(current["sessions"], 2)
+        self.assertEqual(current["requests"], 2)
+        self.assertEqual(self.snapshot(7)["requests"], 3)
         self.assertEqual(current["cacheInput"], 2000)
         self.assertEqual(current["cached"], 1500)
         self.assertEqual(current["speed"], 55)

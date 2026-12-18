@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/ygzhu/CodexPulse/releases/tag/v0.8.1) · 2026-12-18
+
+- Added separate SSH and client connection states, connection tests, explicit reconnect, pause and resume, local forgetting and quick switching to Mac usage.
+- Added timestamped offline remote summaries by host and period, with session and model request counts. Cached data cannot trigger quota reminders.
+- Distinguished unreachable hosts, authentication failures and identity changes. Retired hosts can be forgotten without opening SSH.
+- Merged the desktop bridge and local conversation reader into one Rust process. Local history queries still run on demand. Existing per-host SSH approvals and remote controls remain available.
+- Replaced Swift Charts with SwiftUI paths for token and quota trends. Repeated clicks on the open composer card now preserve its contents and scroll position.
+- Added daily and manual stable release checks, release notes, skip and reminder controls, and confirmed installation with Ed25519 and SHA-256 verification.
+
 ## [0.7.0](https://github.com/ygzhu/CodexPulse/releases/tag/v0.7.0) · 2026-12-16
 
 - Added per-host SSH approval through a native Mac dialog, with optional automatic updates, revocation and removal of the remote executable. The app bundles Linux x86_64 and aarch64 readers.

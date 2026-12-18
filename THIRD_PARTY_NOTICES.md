@@ -6,4 +6,4 @@ The Rust helper uses [tiktoken-rs](https://github.com/zurawiki/tiktoken-rs/tree/
 
 [Cargo.lock](src/metrics/Cargo.lock) pins the Rust dependencies. During packaging the build copies their license and attribution files to `Contents/Resources/licenses`. The macOS helper links to the system SQLite library. The Linux helpers statically link [musl libc](licenses/musl.txt) and the public domain [SQLite](https://sqlite.org/copyright.html) amalgamation bundled by libsqlite3-sys.
 
-ChatGPT, Codex and the Node.js executable used by the launcher are supplied by the user's ChatGPT installation. This independent project does not distribute that installation.
+ChatGPT and Codex are supplied by the user's ChatGPT installation. This independent project does not distribute that installation.
