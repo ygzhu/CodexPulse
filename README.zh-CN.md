@@ -1,12 +1,14 @@
 # <img src="docs/images/pulse.png" width="40" align="center" alt=""> Codex Pulse
 
-[English](README.md) · [三张卡片总览](docs/images/preview.png) · [工作原理](docs/architecture.md) · [MIT 许可证](LICENSE)
+[English](README.md) · **简体中文** · [三张卡片总览](docs/images/zh-CN/preview.png) · [工作原理](docs/architecture.md) · [MIT 许可证](LICENSE)
 
-Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面端中的 Codex。悬停在模型选择器左侧可查看当前会话的用量，点击菜单栏的心电图标可查看单台机器的跨会话统计。当前界面为简体中文。
+Codex Pulse 是一款独立开发的 macOS 启动器，适用于 ChatGPT 桌面端中的 Codex。悬停在模型选择器左侧，查看上下文占用、输出速度、缓存命中率和剩余额度。点击菜单栏心电图标，查看本机或远程 Linux 主机的用量趋势。
 
-![菜单栏统计、额度预测、偏好设置与输入框的三张悬浮卡片](docs/images/hover.gif)
+![中文演示，包含菜单栏统计、偏好设置与输入框的三张悬浮卡片](docs/images/zh-CN/hover.gif)
 
-*这段 [16 秒演示](docs/images/hover.gif) 使用模拟数据。*
+*这段 [16 秒演示](docs/images/zh-CN/hover.gif) 使用模拟数据。另有[英文演示](docs/images/en/hover.gif)。*
+
+**双语版预览** · 在「偏好设置 → 语言 / Language」中选择简体中文或 English，菜单栏和输入框卡片会立即切换，并记住你的选择。已发布的 v0.8.1 安装包仍为简体中文界面。
 
 ## 安装与启动
 
@@ -39,7 +41,7 @@ open "$HOME/Applications/Codex Pulse.app"
 
 - **客户端未运行**　点击「启动 ChatGPT 并启用增强」。手动退出 ChatGPT 后，菜单栏仍会保留，客户端不会自动重开。
 - **需要重新启动客户端**　直接打开 ChatGPT 或更新后自动重启会产生独立进程。等任务完成后选择「重新启动并启用增强…」，确认后才会请求正常退出。选「稍后」可保持原状。若已在客户端取消退出，请在卡片中点「取消重启」。等待超过 15 秒后本次重启失效。
-- **等待会话**　请打开 Codex 对话。成功读取当前会话数据后，状态会变为「已连接」。刷新同一进程中的页面会重新加载图标。
+- **等待会话**　请打开 Codex 对话。成功读取当前会话数据后，状态会变为「客户端已连接」。刷新同一进程中的页面会重新加载图标。
 - **登录时启动 Codex Pulse**　默认关闭。开启后，登录 Mac 时只启动菜单栏工具。如需批准，按提示进入系统设置管理登录项。
 - **退出 Codex Pulse**　有连接时，直接断开管道可能导致客户端退出。选择「随 ChatGPT 退出」会等待你正常退出客户端，等待期间可在卡片中取消。
 
@@ -63,7 +65,7 @@ open "$HOME/Applications/Codex Pulse.app"
 
 ## 菜单栏统计卡片
 
-<img src="docs/images/dashboard.png" width="360" alt="菜单栏统计卡片，包含剩余额度、用量概览、Token 趋势和模型使用分布（模拟数据）">
+<img src="docs/images/zh-CN/dashboard.png" width="360" alt="菜单栏统计卡片，包含剩余额度、用量概览、Token 趋势和模型使用分布（模拟数据）">
 
 点击菜单栏心电图标展开或收起卡片。点击图钉可保持显示，拖动标题栏可移动窗口。按 **Esc** 收起。点击齿轮可设置登录启动、外观、三个输入框图标的开关和刷新间隔。默认每 4 秒刷新，也可选 15、30 或 60 秒。
 
